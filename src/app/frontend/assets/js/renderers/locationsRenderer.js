@@ -9,7 +9,7 @@ import {
 } from "../mapUtils.js";
 
 export function createLocationsRenderer({ state, caches, actions, common }) {
-    const { filtered, createEventCard, createListItem, renderSimpleList } = common;
+    const { filtered, createEventCard, createListItem, createAssociatedPeopleAvatarRow, renderSimpleList } = common;
     const miniMapMedia = window.matchMedia("(min-width: 1200px) and (orientation: landscape)");
     const miniMapThemeMedia = window.matchMedia("(prefers-color-scheme: dark)");
     const neighborRadiusMeters = 5000;
@@ -686,6 +686,14 @@ export function createLocationsRenderer({ state, caches, actions, common }) {
             (location) => {
                 const subtitle = location.location_type ? `${location.location_type} • ${location.location}` : location.location;
                 const item = createListItem(displayLocationLabel(location), subtitle);
+                const associations = caches.locationAssociations.get(location.id) || location.associations || [];
+                const associatedPeople = associations
+                    .filter((association) => association.entity_type === "person")
+                    .map((association) => ({ person_id: association.entity_id }));
+                const avatarRow = createAssociatedPeopleAvatarRow(associatedPeople);
+                if (avatarRow) {
+                    item.appendChild(avatarRow);
+                }
                 if (state.selected.locationId === location.id) {
                     item.classList.add("active");
                 }
