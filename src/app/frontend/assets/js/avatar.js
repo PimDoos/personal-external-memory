@@ -75,11 +75,12 @@ export function createPersonAvatar(personName, faceIdentityId, resolveImageUrl, 
 }
 
 export function getEntityAvatarPalette(entity) {
-    if (entity === "brand") {
-        return { fill: "#f0d5bc", stroke: "#b86a37" };
-    }
-    if (entity === "circle") {
-        return { fill: "#ede0f5", stroke: "#8b5f9f" };
-    }
-    return { fill: "#d9ece0", stroke: "#588868" };
+    const palettes = {
+        person: { fill: "#f3d9d8", stroke: "#c5483f" },
+        circle: { fill: "#d9ece0", stroke: "#2f9a6a" },
+        brand: { fill: "#dbe7f8", stroke: "#3674cf" },
+        event: { fill: "#e8ddf5", stroke: "#8b5fc0" },
+        location: { fill: "#f5e6d3", stroke: "#d18b32" },
+    };
+    return palettes[entity] || palettes.person;
 }

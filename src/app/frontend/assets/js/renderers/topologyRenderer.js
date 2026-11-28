@@ -1,13 +1,31 @@
 import { createNode } from "../dom.js";
-import { getAvatarInitials, getEntityAvatarPalette } from "../avatar.js";
+import { createPersonAvatar, getAvatarInitials, getEntityAvatarPalette } from "../avatar.js";
+import { createCombobox } from "../combobox.js";
 
 const EDGE_COLORS = {
     relationship: "#c5483f",
     affiliation: "#3674cf",
     membership: "#2f9a6a",
+    participation: "#8b5fc0",
+    association: "#d18b32",
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+const ENTITY_COLLECTIONS = {
+    person: "people",
+    circle: "circles",
+    brand: "brands",
+    event: "events",
+    location: "locations",
+};
+const ENTITY_ORDER = ["person", "circle", "brand", "event", "location"];
+const ENTITY_LABELS = {
+    person: "Person",
+    circle: "Social circle",
+    brand: "Brand",
+    event: "Event",
+    location: "Location",
+};
 
 export function createTopologyRenderer({ state, caches, actions }) {
     const positions = new Map();
@@ -25,6 +43,7 @@ export function createTopologyRenderer({ state, caches, actions }) {
     let activeGraphRef = null;
     let simulationBounds = { width: 1200, height: 700 };
     let simulationTickCount = 0;
+    let renderedFilterItemsSignature = null;
 
     function relationEmoji(relationshipType) {
         const entry = (state.data.typeLists.relationshipTypes || []).find(
@@ -56,6 +75,9 @@ export function createTopologyRenderer({ state, caches, actions }) {
         }
         if (node.entity === "circle") {
             return 22;
+        }
+        if (node.entity === "event" || node.entity === "location") {
+            return 18;
         }
         return 16;
     }
@@ -363,15 +385,9 @@ export function createTopologyRenderer({ state, caches, actions }) {
     }
 
     function buildGraph() {
-        const showDeceased = state.topologyFilters.showDeceased !== false;
-        const personFilter = (person) => showDeceased || !person.date_of_death;
-        const livingPersonIds = new Set(
-            state.data.people
-                .filter(personFilter)
-                .map((person) => person.id)
-        );
+        const personIds = new Set(state.data.people.map((person) => person.id));
         const nodes = [
-            ...state.data.people.filter(personFilter).map((person) => ({
+            ...state.data.people.map((person) => ({
                 id: `person:${person.id}`,
                 entity: "person",
                 entityId: person.id,
@@ -393,15 +409,48 @@ export function createTopologyRenderer({ state, caches, actions }) {
                 label: circle.name || `Circle #${circle.id}`,
                 labelLines: [circle.name || `Circle #${circle.id}`],
             })),
+            ...state.data.events.map((event) => ({
+                id: `event:${event.id}`,
+                entity: "event",
+                entityId: event.id,
+                label: event.title || `Event #${event.id}`,
+                labelLines: [event.title || `Event #${event.id}`],
+            })),
+            ...state.data.locations.map((location) => {
+                const label = location.label || location.location || `Location #${location.id}`;
+                return {
+                    id: `location:${location.id}`,
+                    entity: "location",
+                    entityId: location.id,
+                    label,
+                    labelLines: [label],
+                };
+            }),
         ];
 
         const edges = [];
+        const edgeIds = new Set();
+        const associationPairs = new Set();
+        const addEdge = (edge) => {
+            if (edgeIds.has(edge.id)) {
+                return;
+            }
+            if (edge.type === "association") {
+                const pair = keyPair(edge.source, edge.target);
+                if (associationPairs.has(pair)) {
+                    return;
+                }
+                associationPairs.add(pair);
+            }
+            edgeIds.add(edge.id);
+            edges.push(edge);
+        };
 
         const sharedEventCounts = new Map();
         state.data.events.forEach((event) => {
             const participants = (caches.topology.eventParticipantsByEventId.get(event.id) || [])
                 .map((entry) => entry.person_id)
-                .filter((personId) => livingPersonIds.has(personId));
+                .filter((personId) => personIds.has(personId));
             for (let i = 0; i < participants.length; i += 1) {
                 for (let j = i + 1; j < participants.length; j += 1) {
                     const source = `person:${participants[i]}`;
@@ -413,7 +462,7 @@ export function createTopologyRenderer({ state, caches, actions }) {
         });
 
         (caches.topology.relationships || []).forEach((relationship) => {
-            if (!livingPersonIds.has(relationship.person_id_1) || !livingPersonIds.has(relationship.person_id_2)) {
+            if (!personIds.has(relationship.person_id_1) || !personIds.has(relationship.person_id_2)) {
                 return;
             }
             const source = `person:${relationship.person_id_1}`;
@@ -421,7 +470,7 @@ export function createTopologyRenderer({ state, caches, actions }) {
             const pairKey = keyPair(source, target);
             const eventCount = sharedEventCounts.get(pairKey) || 0;
 
-            edges.push({
+            addEdge({
                 id: `relationship:${relationship.id}`,
                 type: "relationship",
                 source,
@@ -432,13 +481,12 @@ export function createTopologyRenderer({ state, caches, actions }) {
             });
         });
 
-        const membershipEdgeMap = new Map();
         state.data.circles.forEach((circle) => {
             const members = (caches.topology.circleMembersByCircleId.get(circle.id) || [])
-                .filter((memberId) => livingPersonIds.has(memberId));
+                .filter((memberId) => personIds.has(memberId));
             members.forEach((memberId) => {
                 const pairKey = `${memberId}:${circle.id}`;
-                edges.push({
+                addEdge({
                     id: `membership:${pairKey}`,
                     type: "membership",
                     source: `person:${memberId}`,
@@ -450,16 +498,68 @@ export function createTopologyRenderer({ state, caches, actions }) {
         });
 
         (caches.topology.personBrandAffiliations || new Map()).forEach((brandSet, personId) => {
-            if (!livingPersonIds.has(personId)) {
+            if (!personIds.has(personId)) {
                 return;
             }
             [...brandSet].forEach((brandId) => {
-                edges.push({
+                addEdge({
                     id: `affiliation:${personId}:${brandId}`,
                     type: "affiliation",
                     source: `person:${personId}`,
                     target: `brand:${brandId}`,
                     label: "Affiliation",
+                });
+            });
+        });
+
+        state.data.events.forEach((event) => {
+            const eventNodeId = `event:${event.id}`;
+            (caches.topology.eventParticipantsByEventId.get(event.id) || []).forEach((participant) => {
+                if (!personIds.has(participant.person_id)) {
+                    return;
+                }
+                addEdge({
+                    id: `participation:${event.id}:${participant.person_id}`,
+                    type: "participation",
+                    source: eventNodeId,
+                    target: `person:${participant.person_id}`,
+                    label: "Event participant",
+                });
+            });
+            (event.circle_ids || []).forEach((circleId) => {
+                addEdge({
+                    id: `association:event:${event.id}:circle:${circleId}`,
+                    type: "association",
+                    source: eventNodeId,
+                    target: `circle:${circleId}`,
+                    label: "Social circle event",
+                });
+            });
+            (event.location_ids || []).forEach((locationId) => {
+                addEdge({
+                    id: `association:event:${event.id}:location:${locationId}`,
+                    type: "association",
+                    source: eventNodeId,
+                    target: `location:${locationId}`,
+                    label: "Event location",
+                });
+            });
+        });
+
+        (caches.locationAssociations || new Map()).forEach((associations, locationId) => {
+            (associations || []).forEach((association) => {
+                const entity = association.entity_type === "social_circle"
+                    ? "circle"
+                    : association.entity_type;
+                if (!ENTITY_COLLECTIONS[entity]) {
+                    return;
+                }
+                addEdge({
+                    id: `association:location:${locationId}:${entity}:${association.entity_id}`,
+                    type: "association",
+                    source: `location:${locationId}`,
+                    target: `${entity}:${association.entity_id}`,
+                    label: `${ENTITY_LABELS[entity]} location`,
                 });
             });
         });
@@ -471,66 +571,13 @@ export function createTopologyRenderer({ state, caches, actions }) {
     }
 
     function applyFilters(graph) {
-        const relationshipTypeFilter = state.topologyFilters.relationshipType || "";
-        const socialCircleIdFilter = Number(state.topologyFilters.socialCircleId || 0);
-        const brandIdFilter = Number(state.topologyFilters.brandId || 0);
-        const edgeVisibility = state.topologyFilters.edgeVisibility || {};
-        const showSocialCircles = edgeVisibility.socialCircles !== false;
-        const hasEdgeVisibilityFilter = Object.values(edgeVisibility).some((isVisible) => isVisible === false);
-
-        let filteredEdges = graph.edges.filter((edge) => {
-            if (edge.type === "membership") {
-                return showSocialCircles;
-            }
-            return edgeVisibility[edge.type] !== false;
+        const selectedNodeIds = new Set(
+            (state.topologyFilters.entities || []).map(({ entity, entityId }) => `${entity}:${entityId}`)
+        );
+        const filteredEdges = graph.edges.filter((edge) => {
+            return selectedNodeIds.has(edge.source) && selectedNodeIds.has(edge.target);
         });
-
-        if (relationshipTypeFilter) {
-            filteredEdges = filteredEdges.filter((edge) => {
-                if (edge.type !== "relationship") {
-                    return false;
-                }
-                return String(edge.label || "").toLowerCase() === relationshipTypeFilter.toLowerCase();
-            });
-        }
-
-        let allowedNodeIds = null;
-        if (socialCircleIdFilter) {
-            const circleNodeId = `circle:${socialCircleIdFilter}`;
-            const memberNodeIds = new Set(
-                (caches.topology.circleMembersByCircleId.get(socialCircleIdFilter) || []).map((memberId) => `person:${memberId}`)
-            );
-            allowedNodeIds = new Set([circleNodeId, ...memberNodeIds]);
-            filteredEdges = filteredEdges.filter((edge) => {
-                return allowedNodeIds.has(edge.source) && allowedNodeIds.has(edge.target);
-            });
-        }
-
-        if (brandIdFilter) {
-            filteredEdges = filteredEdges.filter((edge) => {
-                if (edge.type !== "affiliation") {
-                    return false;
-                }
-                return edge.target === `brand:${brandIdFilter}` || edge.source === `brand:${brandIdFilter}`;
-            });
-        }
-
-        if (!relationshipTypeFilter && !socialCircleIdFilter && !brandIdFilter && !hasEdgeVisibilityFilter) {
-            return graph;
-        }
-
-        const nodeIds = allowedNodeIds ? new Set(allowedNodeIds) : new Set();
-        filteredEdges.forEach((edge) => {
-            nodeIds.add(edge.source);
-            nodeIds.add(edge.target);
-        });
-
-        const filteredNodes = graph.nodes.filter((node) => {
-            if (!showSocialCircles && node.entity === "circle") {
-                return false;
-            }
-            return nodeIds.has(node.id);
-        });
+        const filteredNodes = graph.nodes.filter((node) => selectedNodeIds.has(node.id));
 
         return {
             nodes: decorateNodesWithConnectionCounts(filteredNodes, filteredEdges),
@@ -685,36 +732,6 @@ export function createTopologyRenderer({ state, caches, actions }) {
         return kineticEnergy;
     }
 
-    function renderLegend() {
-        const legend = document.getElementById("topology-legend");
-        if (!legend) {
-            return;
-        }
-
-        legend.innerHTML = "";
-        [
-            { key: "relationship", label: "Relationships" },
-            { key: "affiliation", label: "Brands" },
-            { key: "socialCircles", label: "Social Circles", color: EDGE_COLORS.membership },
-        ].forEach((entry) => {
-            const isVisible = state.topologyFilters.edgeVisibility?.[entry.key] !== false;
-            const item = createNode("button", {
-                className: `topology-legend__item${isVisible ? "" : " topology-legend__item--disabled"}`,
-                attrs: { type: "button" },
-            });
-            const swatch = createNode("span", { className: "topology-legend__swatch" });
-            const label = createNode("span", { className: "topology-legend__label", text: entry.label });
-            swatch.style.backgroundColor = entry.color || EDGE_COLORS[entry.key];
-            item.appendChild(swatch);
-            item.appendChild(label);
-            item.addEventListener("click", () => {
-                state.topologyFilters.edgeVisibility[entry.key] = !isVisible;
-                renderTopology();
-            });
-            legend.appendChild(item);
-        });
-    }
-
     async function openTopologyEntity(entity, rawEntityId) {
         const entityId = Number(rawEntityId);
         if (!Number.isInteger(entityId) || entityId <= 0) {
@@ -728,6 +745,16 @@ export function createTopologyRenderer({ state, caches, actions }) {
         } else if (entity === "circle") {
             state.activeSection = "circles";
             await actions.selectCircle(entityId);
+        } else if (entity === "event") {
+            await actions.openEventFromContext(entityId);
+        } else if (entity === "location") {
+            state.activeSection = "locations";
+            await actions.selectLocation(entityId);
+        } else if (entity === "event") {
+            await actions.openEventFromContext(entityId);
+        } else if (entity === "location") {
+            state.activeSection = "locations";
+            await actions.selectLocation(entityId);
         }
     }
 
@@ -838,14 +865,8 @@ export function createTopologyRenderer({ state, caches, actions }) {
                 group.appendChild(hitbox);
 
                 const circle = document.createElementNS(SVG_NS, "circle");
-                let radius = 16;
                 const palette = getEntityAvatarPalette(node.entity);
-                
-                if (node.entity === "brand") {
-                    radius = 19;
-                } else if (node.entity === "circle") {
-                    radius = 22;
-                }
+                const radius = getNodeRadius(node);
                 
                 circle.setAttribute("r", String(radius));
                 circle.setAttribute("fill", palette.fill);
@@ -1102,89 +1123,248 @@ export function createTopologyRenderer({ state, caches, actions }) {
             return;
         }
         handlersBound = true;
-
-        const relationSelect = document.getElementById("topology-filter-relationship-type");
-        const circleSelect = document.getElementById("topology-filter-circle");
-        const brandSelect = document.getElementById("topology-filter-brand");
-        const showDeceasedCheckbox = document.getElementById("topology-filter-show-deceased");
-
-        [
-            [relationSelect, "relationshipType"],
-            [circleSelect, "socialCircleId"],
-            [brandSelect, "brandId"],
-        ].forEach(([selectNode, key]) => {
-            if (!selectNode) {
-                return;
-            }
-            selectNode.addEventListener("change", () => {
-                state.topologyFilters[key] = selectNode.value;
-                renderTopology();
-            });
+        document.querySelectorAll("[data-topology-add]").forEach((button) => {
+            button.addEventListener("click", () => openEntityPicker(button.dataset.topologyAdd));
         });
-
-        if (showDeceasedCheckbox) {
-            showDeceasedCheckbox.addEventListener("change", () => {
-                state.topologyFilters.showDeceased = showDeceasedCheckbox.checked;
-                renderTopology();
-            });
-        }
     }
 
-    function syncFilterOptions() {
-        const relationSelect = document.getElementById("topology-filter-relationship-type");
-        const circleSelect = document.getElementById("topology-filter-circle");
-        const brandSelect = document.getElementById("topology-filter-brand");
-        const showDeceasedCheckbox = document.getElementById("topology-filter-show-deceased");
+    function renderLegend() {
+        const legend = document.getElementById("topology-legend");
+        if (!legend) {
+            return;
+        }
+        legend.innerHTML = "";
+        [
+            { color: EDGE_COLORS.relationship, label: "Relationships" },
+            { color: EDGE_COLORS.membership, label: "Social circles" },
+            { color: EDGE_COLORS.affiliation, label: "Brands" },
+            { color: EDGE_COLORS.participation, label: "Events" },
+            { color: EDGE_COLORS.association, label: "Other associations" },
+        ].forEach(({ color, label }) => {
+            const item = createNode("span", { className: "topology-legend__item" });
+            const swatch = createNode("span", { className: "topology-legend__swatch" });
+            swatch.style.backgroundColor = color;
+            swatch.setAttribute("aria-hidden", "true");
+            item.appendChild(swatch);
+            item.appendChild(createNode("span", { text: label }));
+            legend.appendChild(item);
+        });
+    }
 
-        if (!relationSelect || !circleSelect || !brandSelect || !showDeceasedCheckbox) {
+    function findEntity(entity, entityId) {
+        const collection = ENTITY_COLLECTIONS[entity];
+        return collection
+            ? (state.data[collection] || []).find((item) => Number(item.id) === Number(entityId))
+            : null;
+    }
+
+    function getEntityName(entity, item) {
+        if (entity === "person") {
+            return `${item.first_name || ""} ${item.last_name || ""}`.trim() || `Person #${item.id}`;
+        }
+        if (entity === "event") {
+            return item.title || `Event #${item.id}`;
+        }
+        if (entity === "location") {
+            return item.label || item.location || `Location #${item.id}`;
+        }
+        return item.name || `${ENTITY_LABELS[entity]} #${item.id}`;
+    }
+
+    function getEntityMemberIds(entity, item) {
+        if (entity === "circle") {
+            return caches.topology.circleMembersByCircleId.get(item.id) || item.member_ids || [];
+        }
+        if (entity === "brand") {
+            return (caches.topology.brandMembersByBrandId.get(item.id) || item.members || [])
+                .map((member) => Number(member.person_id || member))
+                .filter((personId) => Number.isInteger(personId));
+        }
+        if (entity === "event") {
+            return (caches.topology.eventParticipantsByEventId.get(item.id) || item.participants || [])
+                .map((participant) => Number(participant.person_id || participant))
+                .filter((personId) => Number.isInteger(personId));
+        }
+        if (entity === "location") {
+            const associations = caches.locationAssociations.get(item.id) || item.associations || [];
+            const personIds = new Set();
+            associations.forEach((association) => {
+                if (association.entity_type === "person") {
+                    personIds.add(Number(association.entity_id));
+                    return;
+                }
+                const associatedEntity = association.entity_type === "social_circle"
+                    ? "circle"
+                    : association.entity_type;
+                if (["circle", "brand", "event"].includes(associatedEntity)) {
+                    const relatedItem = findEntity(associatedEntity, association.entity_id);
+                    if (relatedItem) {
+                        getEntityMemberIds(associatedEntity, relatedItem)
+                            .forEach((personId) => personIds.add(Number(personId)));
+                    }
+                }
+            });
+            return [...personIds].filter((personId) => Number.isInteger(personId));
+        }
+        return [];
+    }
+
+    function addTopologyEntities(entities) {
+        const selected = state.topologyFilters.entities || [];
+        const existing = new Set(selected.map(({ entity, entityId }) => `${entity}:${entityId}`));
+        entities.forEach(({ entity, entityId }) => {
+            const key = `${entity}:${entityId}`;
+            if (!existing.has(key) && findEntity(entity, entityId)) {
+                selected.push({ entity, entityId: Number(entityId) });
+                existing.add(key);
+            }
+        });
+        state.topologyFilters.entities = selected;
+        renderTopology();
+    }
+
+    function openEntityPicker(entity) {
+        const picker = document.getElementById("topology-filter-picker");
+        if (!picker || !ENTITY_COLLECTIONS[entity]) {
+            return;
+        }
+        picker.innerHTML = "";
+        const selected = new Set(
+            (state.topologyFilters.entities || []).map((entry) => `${entry.entity}:${entry.entityId}`)
+        );
+        const options = (state.data[ENTITY_COLLECTIONS[entity]] || [])
+            .filter((item) => !selected.has(`${entity}:${item.id}`))
+            .map((item) => ({ value: String(item.id), label: getEntityName(entity, item) }));
+        if (!options.length) {
+            picker.appendChild(createNode("p", {
+                className: "muted",
+                text: `No more ${ENTITY_LABELS[entity].toLowerCase()}s to add.`,
+            }));
+            return;
+        }
+        const combobox = createCombobox(options, "", {
+            placeholder: `Search ${ENTITY_LABELS[entity].toLowerCase()}s to add`,
+        });
+        combobox.addEventListener("change", () => {
+            if (!combobox.value) {
+                return;
+            }
+            picker.innerHTML = "";
+            addTopologyEntities([{ entity, entityId: Number(combobox.value) }]);
+        });
+        picker.appendChild(combobox);
+        combobox.querySelector("input[type='text']")?.focus();
+    }
+
+    function renderFilterItems() {
+        const container = document.getElementById("topology-filter-items");
+        if (!container) {
+            return;
+        }
+        const selectedEntities = [...(state.topologyFilters.entities || [])].sort((left, right) => {
+            return ENTITY_ORDER.indexOf(left.entity) - ENTITY_ORDER.indexOf(right.entity);
+        });
+        const signature = JSON.stringify(selectedEntities.map(({ entity, entityId }) => {
+            const item = findEntity(entity, entityId);
+            return [entity, Number(entityId), item ? getEntityName(entity, item) : null];
+        }));
+        const validEntityCount = selectedEntities.filter(({ entity, entityId }) => {
+            return Boolean(findEntity(entity, entityId));
+        }).length;
+        if (signature === renderedFilterItemsSignature && container.childElementCount === validEntityCount) {
+            selectedEntities.forEach(({ entity, entityId }) => {
+                if (entity !== "person") {
+                    return;
+                }
+                const item = findEntity(entity, entityId);
+                const chip = [...container.children].find((entry) => {
+                    return entry.dataset.entity === entity && Number(entry.dataset.entityId) === Number(entityId);
+                });
+                if (!item || !chip) {
+                    return;
+                }
+                const faceIdentityId = caches.personImmichFaceLink.get(item.id)?.identity?.id || null;
+                if (chip.dataset.faceIdentityId === String(faceIdentityId || "")) {
+                    return;
+                }
+                chip.dataset.faceIdentityId = String(faceIdentityId || "");
+                const avatar = createPersonAvatar(
+                    getEntityName(entity, item),
+                    faceIdentityId,
+                    actions.resolveImmichFaceImageUrl,
+                    "list-avatar topology-filter-chip__avatar",
+                );
+                const currentAvatar = chip.querySelector(".topology-filter-chip__avatar");
+                if (currentAvatar) {
+                    currentAvatar.replaceWith(avatar);
+                } else {
+                    chip.appendChild(avatar);
+                }
+            });
             return;
         }
 
-        relationSelect.innerHTML = "";
-        circleSelect.innerHTML = "";
-        brandSelect.innerHTML = "";
-
-        const relationOptions = [
-            { value: "", label: "All relationship types" },
-            ...(state.data.typeLists.relationshipTypes || []).map((entry) => ({
-                value: entry.name,
-                label: `${entry.emoji || ""} ${entry.name}`.trim(),
-            })),
-        ];
-
-        const circleOptions = [
-            { value: "", label: "All social circles" },
-            ...state.data.circles.map((circle) => ({ value: String(circle.id), label: circle.name })),
-        ];
-
-        const brandOptions = [
-            { value: "", label: "All brands" },
-            ...state.data.brands.map((brand) => ({ value: String(brand.id), label: brand.name })),
-        ];
-
-        relationOptions.forEach((option) => {
-            const node = document.createElement("option");
-            node.value = option.value;
-            node.textContent = option.label;
-            relationSelect.appendChild(node);
+        container.innerHTML = "";
+        renderedFilterItemsSignature = signature;
+        selectedEntities.forEach(({ entity, entityId }) => {
+            const item = findEntity(entity, entityId);
+            if (!item) {
+                return;
+            }
+            const name = getEntityName(entity, item);
+            const chip = createNode("div", {
+                className: `topology-filter-chip topology-filter-chip--${entity}`,
+                attrs: {
+                    "aria-label": `${ENTITY_LABELS[entity]}: ${name}`,
+                    title: `${ENTITY_LABELS[entity]}: ${name}`,
+                },
+                dataset: { entity, entityId },
+            });
+            if (entity === "person") {
+                const faceIdentityId = caches.personImmichFaceLink.get(item.id)?.identity?.id || null;
+                chip.dataset.faceIdentityId = String(faceIdentityId || "");
+                chip.appendChild(createPersonAvatar(
+                    name,
+                    faceIdentityId,
+                    actions.resolveImmichFaceImageUrl,
+                    "list-avatar topology-filter-chip__avatar",
+                ));
+            } else {
+                chip.appendChild(createNode("span", { text: name }));
+            }
+            if (entity !== "person") {
+                const addMembers = createNode("button", {
+                    className: "ghost-button topology-filter-chip__members",
+                    text: "Add members",
+                    type: "button",
+                });
+                addMembers.addEventListener("click", () => {
+                    const currentItem = findEntity(entity, entityId);
+                    if (!currentItem) {
+                        return;
+                    }
+                    addTopologyEntities(getEntityMemberIds(entity, currentItem).map((personId) => ({
+                        entity: "person",
+                        entityId: personId,
+                    })));
+                });
+                chip.appendChild(addMembers);
+            }
+            const remove = createNode("button", {
+                className: "topology-filter-chip__remove",
+                text: "×",
+                type: "button",
+                attrs: { "aria-label": `Remove ${name} from topology` },
+            });
+            remove.addEventListener("click", () => {
+                state.topologyFilters.entities = state.topologyFilters.entities.filter((entry) => {
+                    return entry.entity !== entity || Number(entry.entityId) !== Number(entityId);
+                });
+                renderTopology();
+            });
+            chip.appendChild(remove);
+            container.appendChild(chip);
         });
-        circleOptions.forEach((option) => {
-            const node = document.createElement("option");
-            node.value = option.value;
-            node.textContent = option.label;
-            circleSelect.appendChild(node);
-        });
-        brandOptions.forEach((option) => {
-            const node = document.createElement("option");
-            node.value = option.value;
-            node.textContent = option.label;
-            brandSelect.appendChild(node);
-        });
-
-        relationSelect.value = state.topologyFilters.relationshipType || "";
-        circleSelect.value = state.topologyFilters.socialCircleId || "";
-        brandSelect.value = state.topologyFilters.brandId || "";
-        showDeceasedCheckbox.checked = state.topologyFilters.showDeceased !== false;
     }
 
     function renderTopology() {
@@ -1202,7 +1382,7 @@ export function createTopologyRenderer({ state, caches, actions }) {
         }
 
         bindFilterHandlers();
-        syncFilterOptions();
+        renderFilterItems();
         renderLegend();
 
         const graph = applyFilters(buildGraph());
