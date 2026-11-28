@@ -320,13 +320,18 @@
                         <div class="panel-heading">
                             <h2>Topology View</h2>
                         </div>
-                        <div class="topology-filters">
-                            <label><span>Relationship type</span><select id="topology-filter-relationship-type"></select></label>
-                            <label><span>Social circle</span><select id="topology-filter-circle"></select></label>
-                            <label><span>Brand affiliation</span><select id="topology-filter-brand"></select></label>
-                            <label class="topology-filter-checkbox"><input id="topology-filter-show-deceased" type="checkbox" checked> <span>Show deceased</span></label>
+                        <div class="topology-filter-box" id="topology-filter-box">
+                            <div class="topology-filter-box__items" id="topology-filter-items" aria-label="Topology filters"></div>
+                            <div class="topology-filter-box__actions" aria-label="Add to topology">
+                                <button class="ghost-button" data-topology-add="person" type="button">Add people</button>
+                                <button class="ghost-button" data-topology-add="circle" type="button">Add social circles</button>
+                                <button class="ghost-button" data-topology-add="brand" type="button">Add brands</button>
+                                <button class="ghost-button" data-topology-add="event" type="button">Add events</button>
+                                <button class="ghost-button" data-topology-add="location" type="button">Add locations</button>
+                            </div>
+                            <div class="topology-filter-box__picker" id="topology-filter-picker"></div>
                         </div>
-                        <div class="topology-legend" id="topology-legend"></div>
+                        <div class="topology-legend" id="topology-legend" aria-label="Topology legend"></div>
                         <div class="topology-graph-wrap">
                             <svg id="topology-graph" class="topology-graph" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMid meet"></svg>
                         </div>

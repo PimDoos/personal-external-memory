@@ -35,15 +35,8 @@ export const state = {
         },
     },
     topologyFilters: {
-        relationshipType: "",
-        socialCircleId: "",
-        brandId: "",
-        showDeceased: true,
-        edgeVisibility: {
-            relationship: true,
-            affiliation: true,
-            socialCircles: true,
-        },
+        entities: [],
+        initialized: false,
     },
     sidebar: {
         people: "hidden",
@@ -112,6 +105,8 @@ export function clearSession() {
     state.selected.eventId = null;
     state.selected.tagId = null;
     state.selected.locationId = null;
+    state.topologyFilters.entities = [];
+    state.topologyFilters.initialized = false;
     state.data.userSettings = {
         me_person_id: null,
         immich_api_key: null,

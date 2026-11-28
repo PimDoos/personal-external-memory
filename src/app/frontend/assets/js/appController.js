@@ -738,6 +738,14 @@ export function createAppController() {
             home_assistant_base_url: userSettings?.home_assistant_base_url || null,
             openid_linked: Boolean(userSettings?.openid_linked),
         };
+        if (!state.topologyFilters.initialized) {
+            const mePersonId = state.data.userSettings.me_person_id;
+            state.topologyFilters.entities = mePersonId
+                && people.some((person) => person.id === mePersonId)
+                ? [{ entity: "person", entityId: mePersonId }]
+                : [];
+            state.topologyFilters.initialized = true;
+        }
 
         // Ensure relationships are loaded into the topology cache on initial base data refresh
         await refreshTopologyData({ reloadRelationships: true });
