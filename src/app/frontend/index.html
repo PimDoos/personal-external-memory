@@ -120,7 +120,18 @@
                     <div class="workspace-grid">
                         <article class="panel">
                             <div class="panel-heading"><h2>People</h2><button class="primary-button" data-new-section="people" type="button">New</button></div>
-                            <label class="search-field compact-search"><span>Filter</span><input id="filter-people" data-filter-section="people" type="search" placeholder="Filter people"></label>
+                            <div class="list-toolbar">
+                                <label class="search-field compact-search"><span>Filter</span><input id="filter-people" data-filter-section="people" type="search" placeholder="Filter people"></label>
+                                <div class="list-sort-controls">
+                                    <label class="search-field list-toolbar__sort"><span>Sort by</span><select data-sort-section="people" aria-label="Sort people">
+                                        <option value="first-name">First name</option>
+                                        <option value="last-name">Last name</option>
+                                        <option value="age" data-sort-direction="asc">Age</option>
+                                        <option value="recent-event" data-sort-direction="desc">Most recent event date</option>
+                                    </select></label>
+                                    <button class="secondary-button sort-direction-button" data-sort-direction-section="people" type="button" aria-label="Switch to descending order" title="Switch to descending order">↑</button>
+                                </div>
+                            </div>
                             <div class="list" id="people-list"></div>
                         </article>
                         <article class="panel detail-panel hidden" id="person-detail-panel">
@@ -142,7 +153,16 @@
                     <div class="workspace-grid">
                         <article class="panel">
                             <div class="panel-heading"><h2>Social Circles</h2><button class="primary-button" data-new-section="circles" type="button">New</button></div>
-                            <label class="search-field compact-search"><span>Filter</span><input id="filter-circles" data-filter-section="circles" type="search" placeholder="Filter circles"></label>
+                            <div class="list-toolbar">
+                                <label class="search-field compact-search"><span>Filter</span><input id="filter-circles" data-filter-section="circles" type="search" placeholder="Filter circles"></label>
+                                <div class="list-sort-controls">
+                                    <label class="search-field list-toolbar__sort"><span>Sort by</span><select data-sort-section="circles" aria-label="Sort social circles">
+                                        <option value="name">Name</option>
+                                        <option value="members" data-sort-direction="desc">Member count</option>
+                                    </select></label>
+                                    <button class="secondary-button sort-direction-button" data-sort-direction-section="circles" type="button" aria-label="Switch to descending order" title="Switch to descending order">↑</button>
+                                </div>
+                            </div>
                             <div class="list" id="circles-list"></div>
                         </article>
                         <article class="panel detail-panel hidden" id="circle-detail-panel">
@@ -163,7 +183,16 @@
                     <div class="workspace-grid">
                         <article class="panel">
                             <div class="panel-heading"><h2>Brands</h2><button class="primary-button" data-new-section="brands" type="button">New</button></div>
-                            <label class="search-field compact-search"><span>Filter</span><input id="filter-brands" data-filter-section="brands" type="search" placeholder="Filter brands"></label>
+                            <div class="list-toolbar">
+                                <label class="search-field compact-search"><span>Filter</span><input id="filter-brands" data-filter-section="brands" type="search" placeholder="Filter brands"></label>
+                                <div class="list-sort-controls">
+                                    <label class="search-field list-toolbar__sort"><span>Sort by</span><select data-sort-section="brands" aria-label="Sort brands">
+                                        <option value="name">Name</option>
+                                        <option value="members" data-sort-direction="desc">Member count</option>
+                                    </select></label>
+                                    <button class="secondary-button sort-direction-button" data-sort-direction-section="brands" type="button" aria-label="Switch to descending order" title="Switch to descending order">↑</button>
+                                </div>
+                            </div>
                             <div class="list" id="brands-list"></div>
                         </article>
                         <article class="panel detail-panel hidden" id="brand-detail-panel">
@@ -183,7 +212,17 @@
                     <div class="workspace-grid">
                         <article class="panel">
                             <div class="panel-heading"><h2>Events</h2><button class="primary-button" data-new-section="events" type="button">New</button></div>
-                            <label class="search-field compact-search"><span>Filter</span><input id="filter-events" data-filter-section="events" type="search" placeholder="Filter events"></label>
+                            <div class="list-toolbar">
+                                <label class="search-field compact-search"><span>Filter</span><input id="filter-events" data-filter-section="events" type="search" placeholder="Filter events"></label>
+                                <div class="list-sort-controls">
+                                    <label class="search-field list-toolbar__sort"><span>Sort by</span><select data-sort-section="events" aria-label="Sort events">
+                                        <option value="name">Name</option>
+                                        <option value="start-date" data-sort-direction="desc">Start date</option>
+                                        <option value="participants" data-sort-direction="desc">Participants</option>
+                                    </select></label>
+                                    <button class="secondary-button sort-direction-button" data-sort-direction-section="events" type="button" aria-label="Switch to ascending order" title="Switch to ascending order">↓</button>
+                                </div>
+                            </div>
                             <div class="list" id="events-list"></div>
                         </article>
                         <article class="panel detail-panel hidden" id="event-detail-panel">
@@ -225,7 +264,18 @@
                     <div class="workspace-grid">
                         <article class="panel">
                             <div class="panel-heading"><h2>Locations</h2><button class="primary-button" data-new-section="locations" type="button">New</button></div>
-                            <label class="search-field compact-search"><span>Filter</span><input id="filter-locations" data-filter-section="locations" type="search" placeholder="Filter locations"></label>
+                            <div class="list-toolbar">
+                                <label class="search-field compact-search"><span>Filter</span><input id="filter-locations" data-filter-section="locations" type="search" placeholder="Filter locations"></label>
+                                <div class="list-sort-controls">
+                                    <label class="search-field list-toolbar__sort"><span>Sort by</span><select data-sort-section="locations" aria-label="Sort locations">
+                                        <option value="name">Name</option>
+                                        <option value="members" data-sort-direction="desc">Members</option>
+                                        <option value="type">Type</option>
+                                        <option value="radius" data-sort-direction="desc">Radius</option>
+                                    </select></label>
+                                    <button class="secondary-button sort-direction-button" data-sort-direction-section="locations" type="button" aria-label="Switch to ascending order" title="Switch to ascending order">↓</button>
+                                </div>
+                            </div>
                             <div class="list" id="locations-list"></div>
                         </article>
                         <article class="panel detail-panel hidden" id="location-detail-panel">

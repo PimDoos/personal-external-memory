@@ -17,6 +17,15 @@ export function createRenderCommon({ state, refs, caches, actions, isPersonAlive
         });
     }
 
+    function sortItems(section, items, comparators) {
+        const comparator = comparators[state.sorts[section]];
+        if (!comparator) {
+            return items;
+        }
+        const direction = state.sortDirections[section] === "desc" ? -1 : 1;
+        return [...items].sort((left, right) => comparator(left, right, direction) * direction);
+    }
+
     function nameOfPerson(personId) {
         const person = state.data.people.find((entry) => entry.id === personId);
         if (!person) {
@@ -75,6 +84,22 @@ export function createRenderCommon({ state, refs, caches, actions, isPersonAlive
             if (inputNode.value !== (state.filters[section] || "")) {
                 inputNode.value = state.filters[section] || "";
             }
+        });
+        document.querySelectorAll("[data-sort-section]").forEach((selectNode) => {
+            const section = selectNode.dataset.sortSection;
+            if (section && selectNode.value !== state.sorts[section]) {
+                selectNode.value = state.sorts[section] || "";
+            }
+        });
+        document.querySelectorAll("[data-sort-direction-section]").forEach((button) => {
+            const section = button.dataset.sortDirectionSection;
+            if (!section || state.sortDirections[section] === undefined) {
+                return;
+            }
+            const nextDirection = state.sortDirections[section] === "desc" ? "ascending" : "descending";
+            button.textContent = state.sortDirections[section] === "desc" ? "↓" : "↑";
+            button.setAttribute("aria-label", `Switch to ${nextDirection} order`);
+            button.title = `Switch to ${nextDirection} order`;
         });
     }
 
@@ -220,6 +245,7 @@ export function createRenderCommon({ state, refs, caches, actions, isPersonAlive
     return {
         caches,
         filtered,
+        sortItems,
         nameOfPerson,
         selectedPerson,
         selectedCircle,

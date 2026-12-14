@@ -784,6 +784,39 @@ select {
     min-height: var(--types-list-item-height);
 }
 
+.list-toolbar {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.list-toolbar .search-field {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+.list-sort-controls {
+    display: flex;
+    flex: 0 1 280px;
+    align-items: flex-end;
+    gap: 8px;
+    min-width: 0;
+}
+
+.list-sort-controls .list-toolbar__sort {
+    flex: 1 1 auto;
+}
+
+.sort-direction-button {
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border-radius: 14px;
+    font-size: 1.25rem;
+}
+
 /* ===== Calendar ===== */
 
 .calendar-header {
@@ -1413,6 +1446,10 @@ select {
 .topology-node-label {
     fill: var(--ink);
     font-family: var(--font-body);
+}
+
+.topology-node-avatar--deceased {
+    filter: grayscale(1);
 }
 
 .form-grid label,

@@ -9,7 +9,14 @@ import {
 } from "../mapUtils.js";
 
 export function createLocationsRenderer({ state, caches, actions, common }) {
-    const { filtered, createEventCard, createListItem, createAssociatedPeopleAvatarRow, renderSimpleList } = common;
+    const {
+        filtered,
+        sortItems,
+        createEventCard,
+        createListItem,
+        createAssociatedPeopleAvatarRow,
+        renderSimpleList,
+    } = common;
     const miniMapMedia = window.matchMedia("(min-width: 1200px) and (orientation: landscape)");
     const miniMapThemeMedia = window.matchMedia("(prefers-color-scheme: dark)");
     const neighborRadiusMeters = 5000;
@@ -678,11 +685,44 @@ export function createLocationsRenderer({ state, caches, actions, common }) {
             (location) => location.location,
             (location) => location.location_type
         );
+        const memberCounts = state.sorts.locations === "members"
+            ? new Map(filteredLocations.map((location) => {
+                const associations = caches.locationAssociations.get(location.id) || location.associations || [];
+                const count = new Set(associations
+                    .filter((association) => association.entity_type === "person")
+                    .map((association) => Number(association.entity_id))
+                    .filter(Number.isInteger)).size;
+                return [location.id, count];
+            }))
+            : new Map();
+        const sortedLocations = sortItems("locations", filteredLocations, {
+            name: (left, right) => displayLocationLabel(left).localeCompare(
+                displayLocationLabel(right),
+                undefined,
+                { sensitivity: "base" }
+            ),
+            members: (left, right) => {
+                return memberCounts.get(left.id) - memberCounts.get(right.id)
+                    || displayLocationLabel(left).localeCompare(displayLocationLabel(right), undefined, { sensitivity: "base" });
+            },
+            type: (left, right) => {
+                const leftType = String(left.location_type || "");
+                const rightType = String(right.location_type || "");
+                return leftType.localeCompare(rightType, undefined, { sensitivity: "base" })
+                    || displayLocationLabel(left).localeCompare(displayLocationLabel(right), undefined, { sensitivity: "base" });
+            },
+            radius: (left, right) => {
+                const leftRadius = Number(left.radius ?? 50);
+                const rightRadius = Number(right.radius ?? 50);
+                return leftRadius - rightRadius
+                    || displayLocationLabel(left).localeCompare(displayLocationLabel(right), undefined, { sensitivity: "base" });
+            },
+        });
 
         clearNodeChildren(list);
         renderSimpleList(
             list,
-            filteredLocations,
+            sortedLocations,
             (location) => {
                 const subtitle = location.location_type ? `${location.location_type} • ${location.location}` : location.location;
                 const item = createListItem(displayLocationLabel(location), subtitle);

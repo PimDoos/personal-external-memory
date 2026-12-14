@@ -1491,6 +1491,31 @@ export function createAppController() {
             });
         });
 
+        document.querySelectorAll("[data-sort-section]").forEach((selectNode) => {
+            selectNode.addEventListener("change", () => {
+                const section = selectNode.dataset.sortSection;
+                if (!section || state.sorts[section] === undefined) {
+                    return;
+                }
+                state.sorts[section] = selectNode.value;
+                state.sortDirections[section] = selectNode.selectedOptions[0]?.dataset.sortDirection === "desc"
+                    ? "desc"
+                    : "asc";
+                renderer.renderAll();
+            });
+        });
+
+        document.querySelectorAll("[data-sort-direction-section]").forEach((button) => {
+            button.addEventListener("click", () => {
+                const section = button.dataset.sortDirectionSection;
+                if (!section || state.sortDirections[section] === undefined) {
+                    return;
+                }
+                state.sortDirections[section] = state.sortDirections[section] === "desc" ? "asc" : "desc";
+                renderer.renderAll();
+            });
+        });
+
         document.addEventListener("click", (event) => {
             const closeButton = event.target.closest("[data-close-detail]");
             const section = closeButton?.dataset.closeDetail;

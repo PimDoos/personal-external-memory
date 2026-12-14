@@ -9,6 +9,7 @@
  *                  name        — name of the hidden <input> (required for FormData)
  *                  placeholder — shown in the text input when nothing is selected
  *                  disabled    — prevents interaction when truthy
+ *                  sortOptions — optional comparator for filtering results
  *
  * The returned element is a <div class="combobox"> that:
  *   • exposes a .value getter/setter identical to a <select>
@@ -26,7 +27,12 @@ function scoreMatch(label, query) {
 }
 
 export function createCombobox(options, initialValue = "", attrs = {}) {
-    const { name, placeholder = "Search…", disabled = false } = attrs;
+    const {
+        name,
+        placeholder = "Search…",
+        disabled = false,
+        sortOptions,
+    } = attrs;
 
     const initialOption = options.find((o) => String(o.value) === String(initialValue));
 
@@ -116,9 +122,8 @@ export function createCombobox(options, initialValue = "", attrs = {}) {
     function getFiltered(query) {
         if (!query) return [...options];
         const q = query.toLowerCase();
-        return options
-            .filter((o) => o.label.toLowerCase().includes(q))
-            .sort((a, b) => scoreMatch(a.label, query) - scoreMatch(b.label, query));
+        const filtered = options.filter((o) => o.label.toLowerCase().includes(q));
+        return filtered.sort(sortOptions || ((a, b) => scoreMatch(a.label, query) - scoreMatch(b.label, query)));
     }
 
     function selectOption(opt) {

@@ -392,6 +392,7 @@ export function createTopologyRenderer({ state, caches, actions }) {
                 entity: "person",
                 entityId: person.id,
                 faceIdentityId: caches.personImmichFaceLink.get(person.id)?.identity?.id || null,
+                deceased: Boolean(person.date_of_death),
                 label: `${person.first_name} ${person.last_name || ""}`.trim() || `Person #${person.id}`,
                 labelLines: [person.first_name || "", person.last_name || ""].filter(Boolean),
             })),
@@ -850,7 +851,8 @@ export function createTopologyRenderer({ state, caches, actions }) {
                 const group = document.createElementNS(SVG_NS, "g");
                 group.setAttribute("class", "topology-node");
                 group.setAttribute("transform", `translate(${pos.x}, ${pos.y})`);
-                group.setAttribute("opacity", shouldFade ? "0.32" : "1");
+                const opacity = (shouldFade ? 0.32 : 1) * (node.deceased ? 0.5 : 1);
+                group.setAttribute("opacity", String(opacity));
                 group.dataset.nodeId = node.id;
                 group.dataset.entity = node.entity;
                 group.dataset.entityId = String(node.entityId);
@@ -895,6 +897,9 @@ export function createTopologyRenderer({ state, caches, actions }) {
                     image.setAttribute("preserveAspectRatio", "xMidYMid slice");
                     image.setAttribute("clip-path", `url(#${getNodeClipPathId(node)})`);
                     image.setAttribute("href", avatarUrl);
+                    if (node.deceased) {
+                        image.classList.add("topology-node-avatar--deceased");
+                    }
                     group.appendChild(image);
                 } else {
                     if (node.entity === "person" && node.faceIdentityId) {
@@ -1232,9 +1237,30 @@ export function createTopologyRenderer({ state, caches, actions }) {
         const selected = new Set(
             (state.topologyFilters.entities || []).map((entry) => `${entry.entity}:${entry.entityId}`)
         );
+        const graph = buildGraph();
+        const visibleNodeIds = new Set(applyFilters(graph).nodes.map((node) => node.id));
+        const associatedVisibleNodeIds = new Map();
+        graph.edges.forEach(({ source, target }) => {
+            if (visibleNodeIds.has(source) && !visibleNodeIds.has(target)) {
+                if (!associatedVisibleNodeIds.has(target)) {
+                    associatedVisibleNodeIds.set(target, new Set());
+                }
+                associatedVisibleNodeIds.get(target).add(source);
+            } else if (visibleNodeIds.has(target) && !visibleNodeIds.has(source)) {
+                if (!associatedVisibleNodeIds.has(source)) {
+                    associatedVisibleNodeIds.set(source, new Set());
+                }
+                associatedVisibleNodeIds.get(source).add(target);
+            }
+        });
         const options = (state.data[ENTITY_COLLECTIONS[entity]] || [])
             .filter((item) => !selected.has(`${entity}:${item.id}`))
-            .map((item) => ({ value: String(item.id), label: getEntityName(entity, item) }));
+            .map((item) => ({
+                value: String(item.id),
+                label: getEntityName(entity, item),
+                relevance: associatedVisibleNodeIds.get(`${entity}:${item.id}`)?.size || 0,
+            }))
+            .sort((left, right) => right.relevance - left.relevance);
         if (!options.length) {
             picker.appendChild(createNode("p", {
                 className: "muted",
@@ -1244,6 +1270,7 @@ export function createTopologyRenderer({ state, caches, actions }) {
         }
         const combobox = createCombobox(options, "", {
             placeholder: `Search ${ENTITY_LABELS[entity].toLowerCase()}s to add`,
+            sortOptions: (left, right) => right.relevance - left.relevance,
         });
         combobox.addEventListener("change", () => {
             if (!combobox.value) {

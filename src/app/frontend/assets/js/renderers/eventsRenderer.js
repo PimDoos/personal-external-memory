@@ -4,7 +4,16 @@ import { createCombobox } from "../combobox.js";
 import { createPersonAvatar } from "../avatar.js";
 
 export function createEventsRenderer({ state, caches, actions, common }) {
-    const { filtered, nameOfPerson, selectedEvent, createListItem, createAssociatedPeopleAvatarRow, renderSimpleList, isPersonAliveAtDate } = common;
+    const {
+        filtered,
+        sortItems,
+        nameOfPerson,
+        selectedEvent,
+        createListItem,
+        createAssociatedPeopleAvatarRow,
+        renderSimpleList,
+        isPersonAliveAtDate,
+    } = common;
 
     function hasImmichIntegrationConfigured() {
         const settings = state.data.userSettings || {};
@@ -42,7 +51,12 @@ export function createEventsRenderer({ state, caches, actions, common }) {
     }
 
     function getEventStartTimestamp(event) {
-        return new Date(event.start_time || event.date || 0).getTime();
+        const date = event.start_time || event.date;
+        if (!date) {
+            return Number.POSITIVE_INFINITY;
+        }
+        const timestamp = new Date(date).getTime();
+        return Number.isFinite(timestamp) ? timestamp : Number.POSITIVE_INFINITY;
     }
 
     function bindEntityNavigation(item, section, entityId, onPrimaryOpen) {
@@ -578,13 +592,36 @@ export function createEventsRenderer({ state, caches, actions, common }) {
     }
 
     function renderEvents() {
-        const events = filtered(
+        const filteredEvents = filtered(
             "events",
             state.data.events,
             (event) => event.title,
             (event) => event.event_type,
             (event) => event.notes
-        ).sort((left, right) => getEventStartTimestamp(left) - getEventStartTimestamp(right));
+        );
+        const participantCounts = state.sorts.events === "participants"
+            ? new Map(filteredEvents.map((event) => {
+                const participants = caches.topology.eventParticipantsByEventId.get(event.id)
+                    || caches.eventParticipants.get(event.id)
+                    || event.participants
+                    || [];
+                const count = new Set(participants.map((participant) => Number(participant.person_id ?? participant))
+                    .filter(Number.isInteger)).size;
+                return [event.id, count];
+            }))
+            : new Map();
+        const events = sortItems("events", filteredEvents, {
+            name: (left, right) => displayEventLabel(left).localeCompare(
+                displayEventLabel(right),
+                undefined,
+                { sensitivity: "base" }
+            ),
+            "start-date": (left, right) => getEventStartTimestamp(left) - getEventStartTimestamp(right),
+            participants: (left, right) => {
+                return participantCounts.get(left.id) - participantCounts.get(right.id)
+                    || displayEventLabel(left).localeCompare(displayEventLabel(right), undefined, { sensitivity: "base" });
+            },
+        });
 
         const listNode = document.getElementById("events-list");
         clearNodeChildren(listNode);
