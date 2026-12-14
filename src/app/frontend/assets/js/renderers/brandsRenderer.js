@@ -3,7 +3,7 @@ import { createCombobox } from "../combobox.js";
 import { createPersonAvatar } from "../avatar.js";
 
 export function createBrandsRenderer({ state, caches, actions, common }) {
-    const { filtered, createListItem, createAssociatedPeopleAvatarRow, renderSimpleList } = common;
+    const { filtered, sortItems, createListItem, createAssociatedPeopleAvatarRow, renderSimpleList } = common;
 
     function displayLocationLabel(location) {
         return location.label || location.location || "(unnamed location)";
@@ -386,13 +386,35 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
     }
 
     function renderBrands() {
-        const brands = filtered(
+        const filteredBrands = filtered(
             "brands",
             state.data.brands,
             (brand) => brand.name,
             (brand) => brand.description,
             (brand) => brand.notes
         );
+        const memberCounts = state.sorts.brands === "members"
+            ? new Map(filteredBrands.map((brand) => {
+                const members = caches.topology.brandMembersByBrandId.get(brand.id)
+                    || caches.brandMembers.get(brand.id)
+                    || brand.members
+                    || [];
+                const count = new Set(members.map((member) => Number(member.person_id ?? member))
+                    .filter(Number.isInteger)).size;
+                return [brand.id, count];
+            }))
+            : new Map();
+        const brands = sortItems("brands", filteredBrands, {
+            name: (left, right) => String(left.name || "").localeCompare(
+                String(right.name || ""),
+                undefined,
+                { sensitivity: "base" }
+            ),
+            members: (left, right) => {
+                return memberCounts.get(left.id) - memberCounts.get(right.id)
+                    || String(left.name || "").localeCompare(String(right.name || ""), undefined, { sensitivity: "base" });
+            },
+        });
 
         const listNode = document.getElementById("brands-list");
         clearNodeChildren(listNode);

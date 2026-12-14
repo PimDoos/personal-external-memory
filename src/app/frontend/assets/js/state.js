@@ -16,6 +16,20 @@ export const state = {
         locations: "",
         types: "",
     },
+    sorts: {
+        people: "first-name",
+        circles: "name",
+        brands: "name",
+        events: "start-date",
+        locations: "name",
+    },
+    sortDirections: {
+        people: "asc",
+        circles: "asc",
+        brands: "asc",
+        events: "desc",
+        locations: "asc",
+    },
     selected: {
         personId: null,
         circleId: null,

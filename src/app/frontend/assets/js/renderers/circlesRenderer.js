@@ -3,7 +3,15 @@ import { createCombobox } from "../combobox.js";
 import { createPersonAvatar } from "../avatar.js";
 
 export function createCirclesRenderer({ state, caches, actions, common }) {
-    const { filtered, selectedCircle, createEventCard, createListItem, createAssociatedPeopleAvatarRow, renderSimpleList } = common;
+    const {
+        filtered,
+        sortItems,
+        selectedCircle,
+        createEventCard,
+        createListItem,
+        createAssociatedPeopleAvatarRow,
+        renderSimpleList,
+    } = common;
 
     function displayEventLabel(event) {
         return event.title || `Event #${event.id}`;
@@ -377,7 +385,7 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
     }
 
     function renderCircles() {
-        const circles = filtered(
+        const filteredCircles = filtered(
             "circles",
             state.data.circles,
             (circle) => circle.name,
@@ -385,6 +393,28 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
             (circle) => circle.description,
             (circle) => circle.notes
         );
+        const memberCounts = state.sorts.circles === "members"
+            ? new Map(filteredCircles.map((circle) => {
+                const members = caches.topology.circleMembersByCircleId.get(circle.id)
+                    || caches.circleMembers.get(circle.id)
+                    || circle.member_ids
+                    || [];
+                const count = new Set(members.map((member) => Number(member.person_id ?? member))
+                    .filter(Number.isInteger)).size;
+                return [circle.id, count];
+            }))
+            : new Map();
+        const circles = sortItems("circles", filteredCircles, {
+            name: (left, right) => String(left.name || "").localeCompare(
+                String(right.name || ""),
+                undefined,
+                { sensitivity: "base" }
+            ),
+            members: (left, right) => {
+                return memberCounts.get(left.id) - memberCounts.get(right.id)
+                    || String(left.name || "").localeCompare(String(right.name || ""), undefined, { sensitivity: "base" });
+            },
+        });
 
         const listNode = document.getElementById("circles-list");
         clearNodeChildren(listNode);

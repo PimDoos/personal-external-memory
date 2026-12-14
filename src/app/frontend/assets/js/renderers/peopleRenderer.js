@@ -4,7 +4,15 @@ import { createCombobox } from "../combobox.js";
 import { createPersonAvatar } from "../avatar.js";
 
 export function createPeopleRenderer({ state, caches, actions, common }) {
-    const { filtered, nameOfPerson, selectedPerson, createEventCard, createListItem, renderSimpleList } = common;
+    const {
+        filtered,
+        sortItems,
+        nameOfPerson,
+        selectedPerson,
+        createEventCard,
+        createListItem,
+        renderSimpleList,
+    } = common;
 
     function hasImmichIntegrationConfigured() {
         const settings = state.data.userSettings || {};
@@ -32,6 +40,32 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
     function getEventStartTimestamp(event) {
         const timestamp = new Date(event.start_time || event.date || 0).getTime();
         return Number.isFinite(timestamp) ? timestamp : Number.POSITIVE_INFINITY;
+    }
+
+    function getMostRecentAttendedEventDates() {
+        const latestDates = new Map();
+        state.data.events.forEach((event) => {
+            const date = event.start_time || event.date;
+            const timestamp = date ? new Date(date).getTime() : Number.NEGATIVE_INFINITY;
+            if (!Number.isFinite(timestamp)) {
+                return;
+            }
+
+            const participants = caches.topology.eventParticipantsByEventId.get(event.id)
+                || caches.eventParticipants.get(event.id)
+                || event.participants
+                || [];
+            participants.forEach((participant) => {
+                const personId = Number(participant.person_id ?? participant);
+                if (!Number.isInteger(personId)) {
+                    return;
+                }
+                if (!latestDates.has(personId) || timestamp > latestDates.get(personId)) {
+                    latestDates.set(personId, timestamp);
+                }
+            });
+        });
+        return latestDates;
     }
 
     function bindEntityNavigation(item, section, entityId, onPrimaryOpen) {
@@ -1382,13 +1416,47 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
     }
 
     function renderPeople() {
-        const people = filtered(
+        const filteredPeople = filtered(
             "people",
             state.data.people,
             (person) => person.first_name,
             (person) => person.last_name,
             (person) => person.notes
         );
+        const mostRecentEventDates = state.sorts.people === "recent-event"
+            ? getMostRecentAttendedEventDates()
+            : new Map();
+        const compareNames = (left, right) => comparePeopleByFirstName(left, right);
+        const people = sortItems("people", filteredPeople, {
+            "first-name": comparePeopleByFirstName,
+            "last-name": (left, right) => {
+                const lastNameDelta = String(left.last_name || "").localeCompare(
+                    String(right.last_name || ""),
+                    undefined,
+                    { sensitivity: "base" }
+                );
+                return lastNameDelta || compareNames(left, right);
+            },
+            age: (left, right, direction) => {
+                const getAge = (person) => person.date_of_death
+                    ? calculateAgeAtDate(person.birth_date, person.date_of_death)
+                    : calculateAge(person.birth_date);
+                const leftAge = getAge(left);
+                const rightAge = getAge(right);
+                if (leftAge === null) {
+                    return rightAge === null ? compareNames(left, right) : direction;
+                }
+                if (rightAge === null) {
+                    return -direction;
+                }
+                return leftAge - rightAge || compareNames(left, right);
+            },
+            "recent-event": (left, right) => {
+                const leftDate = mostRecentEventDates.get(left.id) ?? Number.NEGATIVE_INFINITY;
+                const rightDate = mostRecentEventDates.get(right.id) ?? Number.NEGATIVE_INFINITY;
+                return leftDate - rightDate || compareNames(left, right);
+            },
+        });
 
         const listNode = document.getElementById("people-list");
         clearNodeChildren(listNode);
