@@ -1415,6 +1415,10 @@ select {
     font-family: var(--font-body);
 }
 
+.topology-node-avatar--deceased {
+    filter: grayscale(1);
+}
+
 .form-grid label,
 .search-field {
     display: grid;
