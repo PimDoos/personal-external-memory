@@ -81,12 +81,40 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
                 const faceId = caches.personImmichFaceLink.get(personId)?.identity?.id || null;
                 const avatar = createPersonAvatar(personName, faceId, actions.resolveImmichFaceImageUrl);
                 const actionsNode = createNode("div", { className: "list-actions" });
-                actionsNode.appendChild(createButtonNode("Edit", "secondary-button", async () => {
-                    const newType = prompt("Enter new member type:", member.type || "");
-                    if (newType !== null && newType !== member.type) {
-                        await actions.changeBrandMemberType(brand.id, personId, newType || null);
-                    }
-                }));
+                actionsNode.addEventListener("mousedown", (event) => event.stopPropagation());
+                actionsNode.addEventListener("click", (event) => event.stopPropagation());
+
+                const memberTypeOptions = [{ value: "", label: "(no type)" }]
+                    .concat((state.data.typeLists.brandMembershipTypes || [])
+                        .map((entry) => ({ value: entry.name, label: entry.name })));
+                const typeSelect = createSelectNode(memberTypeOptions, member.type || "", { name: "type" });
+                typeSelect.style.display = "none";
+
+                const saveButton = createButtonNode("Save", "secondary-button", async () => {
+                    await actions.changeBrandMemberType(brand.id, personId, typeSelect.value || null);
+                });
+                saveButton.style.display = "none";
+
+                const cancelButton = createButtonNode("Cancel", "secondary-button", () => {
+                    typeSelect.value = member.type || "";
+                    typeSelect.style.display = "none";
+                    saveButton.style.display = "none";
+                    cancelButton.style.display = "none";
+                    editButton.style.display = "";
+                });
+                cancelButton.style.display = "none";
+
+                const editButton = createButtonNode("Edit", "secondary-button", () => {
+                    typeSelect.style.display = "";
+                    saveButton.style.display = "";
+                    cancelButton.style.display = "";
+                    editButton.style.display = "none";
+                });
+
+                actionsNode.appendChild(editButton);
+                actionsNode.appendChild(typeSelect);
+                actionsNode.appendChild(saveButton);
+                actionsNode.appendChild(cancelButton);
                 actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                     await actions.removeBrandMember(brand.id, personId);
                 }));
