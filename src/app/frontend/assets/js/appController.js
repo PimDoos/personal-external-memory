@@ -759,12 +759,20 @@ export function createAppController() {
             : await api.relationships.list();
 
         const circleMembersByCircleId = new Map(
-            state.data.circles.map((circle) => [circle.id, circle.member_ids || []])
+            state.data.circles.map((circle) => [
+                circle.id,
+                circle.members || (circle.member_ids || []).map((person_id) => ({ person_id })),
+            ])
         );
         // Ensure the per-circle members cache is populated from base data so
         // renderers can rely on `caches.circleMembers` without needing to
         // fetch each circle's detail individually.
-        caches.circleMembers = new Map(circleMembersByCircleId);
+        caches.circleMembers = new Map(
+            [...circleMembersByCircleId].map(([circleId, members]) => [
+                circleId,
+                members.map((member) => Number(member.person_id ?? member)),
+            ])
+        );
         const brandMembersByBrandId = new Map(
             state.data.brands.map((brand) => [brand.id, brand.members || []])
         );
@@ -776,12 +784,24 @@ export function createAppController() {
                 event.id,
                 (event.location_ids || [])
                     .map((locationId) => state.data.locations.find((entry) => entry.id === locationId))
-                    .filter(Boolean),
+                    .filter(Boolean)
+                    .map((location) => {
+                        const association = (caches.locationAssociations.get(location.id) || [])
+                            .find((entry) => (
+                                entry.entity_type === "event"
+                                && entry.entity_id === event.id
+                            ));
+                        return {
+                            ...location,
+                            start_date: association?.start_date ?? null,
+                            end_date: association?.end_date ?? null,
+                        };
+                    }),
             ])
         );
 
         const personBrandAffiliations = new Map(
-            state.data.people.map((person) => [person.id, new Set()])
+            state.data.people.map((person) => [person.id, new Map()])
         );
 
         // Add explicit brand associations
@@ -790,7 +810,7 @@ export function createAppController() {
                 const personId = member.person_id || member;
                 const personSet = personBrandAffiliations.get(personId);
                 if (personSet) {
-                    personSet.add(brandId);
+                    personSet.set(brandId, member);
                 }
             });
         });
@@ -818,7 +838,9 @@ export function createAppController() {
                 (eventParticipantsByEventId.get(event.id) || []).forEach((participant) => {
                     const personSet = personBrandAffiliations.get(participant.person_id);
                     if (personSet) {
-                        personSet.add(brand.id);
+                        if (!personSet.has(brand.id)) {
+                            personSet.set(brand.id, { brand_id: brand.id, person_id: participant.person_id });
+                        }
                     }
                 });
             });
@@ -951,8 +973,10 @@ export function createAppController() {
         caches.personRelationships.set(personId, personDetail.relationships || []);
 
         const circleIds = personDetail.circle_ids || [];
+        const circleMemberships = personDetail.circle_memberships || [];
         const eventIds = personDetail.event_ids || [];
         const explicitBrandIds = personDetail.explicit_brand_ids || [];
+        const brandMemberships = personDetail.brand_memberships || [];
 
         // Heuristic affiliations from event context
         const associatedEvents = state.data.events.filter((event) => eventIds.includes(event.id));
@@ -973,9 +997,11 @@ export function createAppController() {
 
         caches.personAssociations.set(personId, {
             circleIds,
+            circleMemberships,
             eventIds,
             brandIds,
             explicitBrandIds,
+            brandMemberships,
         });
     }
 
@@ -1177,17 +1203,30 @@ export function createAppController() {
         const request = (async () => {
             const circle = await api.circles.get(circleId);
             const memberIds = circle.member_ids || [];
+            const members = circle.members || memberIds.map((person_id) => ({ person_id }));
             caches.circleMembers.set(circleId, memberIds);
-            caches.topology.circleMembersByCircleId.set(circleId, memberIds);
+            caches.topology.circleMembersByCircleId.set(circleId, members);
             const circleSummary = state.data.circles.find((entry) => entry.id === circleId);
             if (circleSummary) {
                 circleSummary.member_ids = memberIds;
+                circleSummary.members = members;
+                circleSummary.location_associations = circle.location_associations || [];
             }
+            const locationRanges = new Map(
+                (circle.location_associations || []).map((association) => [
+                    association.location_id,
+                    association,
+                ])
+            );
             caches.circleLocations.set(
                 circleId,
                 (circle.location_ids || [])
                     .map((locationId) => state.data.locations.find((entry) => entry.id === locationId))
                     .filter(Boolean)
+                    .map((location) => ({
+                        ...location,
+                        ...(locationRanges.get(location.id) || {}),
+                    }))
             );
             caches.circleEvents.set(
                 circleId,
@@ -1227,12 +1266,23 @@ export function createAppController() {
             const brandSummary = state.data.brands.find((entry) => entry.id === brandId);
             if (brandSummary) {
                 brandSummary.members = members;
+                brandSummary.location_associations = brand.location_associations || [];
             }
+            const locationRanges = new Map(
+                (brand.location_associations || []).map((association) => [
+                    association.location_id,
+                    association,
+                ])
+            );
             caches.brandLocations.set(
                 brandId,
                 (brand.location_ids || [])
                     .map((locationId) => state.data.locations.find((entry) => entry.id === locationId))
                     .filter(Boolean)
+                    .map((location) => ({
+                        ...location,
+                        ...(locationRanges.get(location.id) || {}),
+                    }))
             );
         })();
         inFlightEntityDetails.brand.set(brandId, request);
@@ -1276,6 +1326,18 @@ export function createAppController() {
                 (event.location_ids || [])
                     .map((locationId) => state.data.locations.find((entry) => entry.id === locationId))
                     .filter(Boolean)
+                    .map((location) => {
+                        const association = (caches.locationAssociations.get(location.id) || [])
+                            .find((entry) => (
+                                entry.entity_type === "event"
+                                && entry.entity_id === eventId
+                            ));
+                        return {
+                            ...location,
+                            start_date: association?.start_date ?? null,
+                            end_date: association?.end_date ?? null,
+                        };
+                    })
             );
         })();
         inFlightEntityDetails.event.set(eventId, request);
@@ -1858,16 +1920,20 @@ export function createAppController() {
             showToast("Contact info updated.");
         }),
         createLocationForPerson: async (personId, payload) => withAction(async () => {
-            const location = await api.locations.create(payload);
-            await api.locations.associate(location.id, "person", personId);
+            const { start_date, end_date, ...locationPayload } = payload;
+            const location = await api.locations.create(locationPayload);
+            await api.locations.associate(location.id, "person", personId, {
+                start_date: start_date || null,
+                end_date: end_date || null,
+            });
             state.data.locations = (state.data.locations || []).concat([location]);
             await loadLocationAssociations(location.id, { force: true });
             await loadPersonCaches(personId);
             renderer.renderAll();
             showToast("Location added.");
         }),
-        associateLocationToPerson: async (locationId, personId) => withAction(async () => {
-            await api.locations.associate(locationId, "person", personId);
+        associateLocationToPerson: async (locationId, personId, dateRange) => withAction(async () => {
+            await api.locations.associate(locationId, "person", personId, dateRange);
             await loadLocationAssociations(locationId, { force: true });
             await loadPersonCaches(personId);
             showToast("Location assigned.");
@@ -1877,6 +1943,22 @@ export function createAppController() {
             await loadLocationAssociations(locationId, { force: true });
             await loadPersonCaches(personId);
             showToast("Location removed.");
+        }),
+        updateLocationAssociationDates: async (locationId, entityType, entityId, dateRange) => withAction(async () => {
+            await api.locations.updateAssociationDates(locationId, entityType, entityId, dateRange);
+            await loadLocationAssociations(locationId, { force: true });
+            if (entityType === "person") {
+                await loadPersonCaches(entityId);
+            } else if (entityType === "social_circle") {
+                await loadCircleLocations(entityId);
+            } else if (entityType === "brand") {
+                await loadBrandLocations(entityId);
+            } else if (entityType === "event") {
+                await loadEventLocations(entityId);
+            }
+            await refreshTopologyData();
+            renderer.renderAll();
+            showToast("Association dates updated.");
         }),
         removeContact: async (contactId, personId) => withAction(async () => {
             await api.contactInfo.remove(contactId);
@@ -1980,16 +2062,20 @@ export function createAppController() {
             ]);
         }),
         createLocationForCircle: async (circleId, payload) => withAction(async () => {
-            const location = await api.locations.create(payload);
-            await api.locations.associate(location.id, "social_circle", circleId);
+            const { start_date, end_date, ...locationPayload } = payload;
+            const location = await api.locations.create(locationPayload);
+            await api.locations.associate(location.id, "social_circle", circleId, {
+                start_date: start_date || null,
+                end_date: end_date || null,
+            });
             state.data.locations = (state.data.locations || []).concat([location]);
             await loadLocationAssociations(location.id, { force: true });
             await loadCircleLocations(circleId);
             renderer.renderAll();
             showToast("Location added.");
         }),
-        associateLocationToCircle: async (locationId, circleId) => withAction(async () => {
-            await api.locations.associate(locationId, "social_circle", circleId);
+        associateLocationToCircle: async (locationId, circleId, dateRange) => withAction(async () => {
+            await api.locations.associate(locationId, "social_circle", circleId, dateRange);
             await loadLocationAssociations(locationId, { force: true });
             await loadCircleLocations(circleId);
             showToast("Location assigned.");
@@ -2010,14 +2096,22 @@ export function createAppController() {
             renderer.renderAll();
             showToast("Circle removed.");
         }),
-        addCircleMember: async (circleId, personId) => withAction(async () => {
-            await api.circles.addMember({ social_circle_id: circleId, person_id: personId });
+        addCircleMember: async (circleId, personId, dateRange = {}) => withAction(async () => {
+            await api.circles.addMember({ social_circle_id: circleId, person_id: personId, ...dateRange });
             await loadCircleMembers(circleId);
             if (state.selected.personId) {
                 await loadPersonCaches(state.selected.personId);
             }
             await refreshTopologyData();
             showToast("Member added.");
+        }),
+        updateCircleMemberDates: async (circleId, personId, dateRange) => withAction(async () => {
+            await api.circles.updateMemberDates(circleId, personId, dateRange);
+            await loadCircleMembers(circleId);
+            await loadPersonCaches(personId);
+            await refreshTopologyData();
+            renderer.renderAll();
+            showToast("Membership dates updated.");
         }),
         removeCircleMember: async (circleId, personId) => withAction(async () => {
             await api.circles.removeMember(circleId, personId);
@@ -2053,16 +2147,20 @@ export function createAppController() {
             ]);
         }),
         createLocationForBrand: async (brandId, payload) => withAction(async () => {
-            const location = await api.locations.create(payload);
-            await api.locations.associate(location.id, "brand", brandId);
+            const { start_date, end_date, ...locationPayload } = payload;
+            const location = await api.locations.create(locationPayload);
+            await api.locations.associate(location.id, "brand", brandId, {
+                start_date: start_date || null,
+                end_date: end_date || null,
+            });
             state.data.locations = (state.data.locations || []).concat([location]);
             await loadLocationAssociations(location.id, { force: true });
             await loadBrandLocations(brandId);
             renderer.renderAll();
             showToast("Location added.");
         }),
-        associateLocationToBrand: async (locationId, brandId) => withAction(async () => {
-            await api.locations.associate(locationId, "brand", brandId);
+        associateLocationToBrand: async (locationId, brandId, dateRange) => withAction(async () => {
+            await api.locations.associate(locationId, "brand", brandId, dateRange);
             await loadLocationAssociations(locationId, { force: true });
             await loadBrandLocations(brandId);
             showToast("Location assigned.");
@@ -2094,14 +2192,22 @@ export function createAppController() {
             renderer.renderAll();
             showToast("Brand removed.");
         }),
-        addBrandMember: async (brandId, personId, type) => withAction(async () => {
-            await api.brands.addMember({ brand_id: brandId, person_id: personId, type });
+        addBrandMember: async (brandId, personId, type, dateRange = {}) => withAction(async () => {
+            await api.brands.addMember({ brand_id: brandId, person_id: personId, type, ...dateRange });
             await loadBrandMembers(brandId);
             if (state.selected.personId) {
                 await loadPersonCaches(state.selected.personId);
             }
             await refreshTopologyData();
             showToast("Member added.");
+        }),
+        updateBrandMemberDates: async (brandId, personId, dateRange) => withAction(async () => {
+            await api.brands.updateMemberDates(brandId, personId, dateRange);
+            await loadBrandMembers(brandId);
+            await loadPersonCaches(personId);
+            await refreshTopologyData();
+            renderer.renderAll();
+            showToast("Membership dates updated.");
         }),
         changeBrandMemberType: async (brandId, personId, type) => withAction(async () => {
             await api.brands.updateMemberType(brandId, personId, type);
@@ -2132,16 +2238,20 @@ export function createAppController() {
             }
         }),
         createLocationForEvent: async (eventId, payload) => withAction(async () => {
-            const location = await api.locations.create(payload);
-            await api.locations.associate(location.id, "event", eventId);
+            const { start_date, end_date, ...locationPayload } = payload;
+            const location = await api.locations.create(locationPayload);
+            await api.locations.associate(location.id, "event", eventId, {
+                start_date: start_date || null,
+                end_date: end_date || null,
+            });
             state.data.locations = (state.data.locations || []).concat([location]);
             await loadLocationAssociations(location.id, { force: true });
             await loadEventLocations(eventId);
             renderer.renderAll();
             showToast("Location added.");
         }),
-        associateLocationToEvent: async (locationId, eventId) => withAction(async () => {
-            await api.locations.associate(locationId, "event", eventId);
+        associateLocationToEvent: async (locationId, eventId, dateRange) => withAction(async () => {
+            await api.locations.associate(locationId, "event", eventId, dateRange);
             await loadLocationAssociations(locationId, { force: true });
             await loadEventLocations(eventId);
             showToast("Location assigned.");

@@ -1,6 +1,6 @@
 """Locations domain - schemas."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from pydantic import BaseModel, Field
@@ -52,11 +52,20 @@ class LocationAssociationResponse(BaseModel):
     location_id: int
     entity_type: str
     entity_id: int
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
 
     class Config:
         """Pydantic config."""
 
         from_attributes = True
+
+
+class LocationAssociationDateRangeRequest(BaseModel):
+    """Create or update a location association date range."""
+
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
 
 
 class LocationDetailResponse(LocationResponse):

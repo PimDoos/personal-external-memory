@@ -1,5 +1,12 @@
 import { createButtonNode, clearNodeChildren, createNode, createEmptyStateNode, createSelectNode, createFormDataObject, withButtonLoading, wrapCollapsible } from "../dom.js";
 import { calculateAge, calculateAgeAtDate, formatDate } from "../ui.js";
+import {
+    associationDateRangeLabel,
+    createAssociationDateEditor,
+    createAssociationDateFields,
+    isAssociationActive,
+    sortAssociationsByActivity,
+} from "../associationDates.js";
 import { createCombobox } from "../combobox.js";
 import { createPersonAvatar } from "../avatar.js";
 
@@ -112,18 +119,7 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
     }
 
     function relationshipDateRangeLabel(relationship) {
-        const start = relationship.start_date ? String(relationship.start_date).slice(0, 10) : "";
-        const end = relationship.end_date ? String(relationship.end_date).slice(0, 10) : "";
-        if (start && end) {
-            return `${start} - ${end}`;
-        }
-        if (start) {
-            return `Since ${start}`;
-        }
-        if (end) {
-            return `Until ${end}`;
-        }
-        return "";
+        return associationDateRangeLabel(relationship.start_date, relationship.end_date);
     }
 
     function buildUriLink(typeEntry, value) {
@@ -518,6 +514,7 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Location" }), locationInput] }));
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Type" }), typeInput] }));
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Optional label" }), labelInput] }));
+        form.appendChild(createAssociationDateFields());
         form.appendChild(createButtonNode("Add location", "primary-button", null, { type: "submit" }));
 
         form.addEventListener("submit", async (event) => {
@@ -558,6 +555,7 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         });
 
         form.appendChild(locationSelect);
+        form.appendChild(createAssociationDateFields());
         form.appendChild(createButtonNode("Assign", "primary-button", null, {
             type: "submit",
             disabled: !availableLocations.length,
@@ -569,7 +567,10 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
             if (!payload.location_id) {
                 return;
             }
-            await actions.associateLocationToPerson(Number(payload.location_id), personId);
+            await actions.associateLocationToPerson(Number(payload.location_id), personId, {
+                start_date: payload.start_date || null,
+                end_date: payload.end_date || null,
+            });
         });
 
         return form;
@@ -669,19 +670,6 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                 placeholder: "Optional note",
             },
         });
-        const startDateInput = createNode("input", {
-            attrs: {
-                name: "start_date",
-                type: "date",
-            },
-        });
-        const endDateInput = createNode("input", {
-            attrs: {
-                name: "end_date",
-                type: "date",
-            },
-        });
-
         const submitButton = createButtonNode("Add", "primary-button", null, {
             type: "submit",
             disabled: !people.length || !relationshipTypes.length,
@@ -690,8 +678,7 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         form.appendChild(personSelect);
         form.appendChild(relationInput);
         form.appendChild(perspectiveSelect);
-        form.appendChild(startDateInput);
-        form.appendChild(endDateInput);
+        form.appendChild(createAssociationDateFields());
         form.appendChild(notesInput);
         form.appendChild(submitButton);
 
@@ -770,25 +757,9 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                 placeholder: "Optional note",
             },
         });
-        const startDateInput = createNode("input", {
-            value: relationship.start_date ? String(relationship.start_date).slice(0, 10) : "",
-            attrs: {
-                name: "start_date",
-                type: "date",
-            },
-        });
-        const endDateInput = createNode("input", {
-            value: relationship.end_date ? String(relationship.end_date).slice(0, 10) : "",
-            attrs: {
-                name: "end_date",
-                type: "date",
-            },
-        });
-
         form.appendChild(relationInput);
         form.appendChild(perspectiveSelect);
-        form.appendChild(startDateInput);
-        form.appendChild(endDateInput);
+        form.appendChild(createAssociationDateFields(relationship.start_date, relationship.end_date));
         form.appendChild(notesInput);
         form.appendChild(createButtonNode("Save", "primary-button", null, { type: "submit" }));
 
@@ -1091,15 +1062,27 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         const locationsList = createNode("div", { className: "list" });
         renderSimpleList(
             locationsList,
-            locations,
+            sortAssociationsByActivity(locations),
             (location) => {
-                const subtitleParts = [location.location_type || "", location.location || ""].filter(Boolean);
+                const subtitleParts = [
+                    location.location_type || "",
+                    location.location || "",
+                    associationDateRangeLabel(location.start_date, location.end_date),
+                ].filter(Boolean);
                 const actionsNode = createNode("div", { className: "list-actions" });
                 actionsNode.addEventListener("click", (e) => e.stopPropagation());
+                const dateEditor = createAssociationDateEditor(location, (dateRange) => (
+                    actions.updateLocationAssociationDates(location.id, "person", person.id, dateRange)
+                ));
+                actionsNode.appendChild(dateEditor.editButton);
+                actionsNode.appendChild(dateEditor.form);
                 actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                     await actions.removeLocationFromPerson(location.id, person.id);
                 }));
                 const item = createListItem(displayLocationLabel(location), subtitleParts.join(" · "), actionsNode);
+                if (!isAssociationActive(location)) {
+                    item.classList.add("association-card--inactive");
+                }
                 item.classList.add("clickable");
                 item.addEventListener("click", async () => {
                     state.activeSection = "locations";
@@ -1164,7 +1147,7 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         const relList = createNode("div", { className: "list" });
         renderSimpleList(
             relList,
-            relationships,
+            sortAssociationsByActivity(relationships),
             (relationship) => {
                 const counterpartId = relationship.person_id_1 === person.id
                     ? relationship.person_id_2
@@ -1219,6 +1202,9 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                 const faceId = caches.personImmichFaceLink.get(counterpartId)?.identity?.id || null;
                 const avatar = createPersonAvatar(counterpartName, faceId, actions.resolveImmichFaceImageUrl);
                 const item = createListItem("", subtitle, actionsNode, avatar);
+                if (!isAssociationActive(relationship)) {
+                    item.classList.add("association-card--inactive");
+                }
 
                 const editContainer = createNode("div", { attrs: { id: `relationship-edit-${relationship.id}` }, className: "hidden" });
                 editContainer.addEventListener("mousedown", (eventObj) => {
@@ -1246,12 +1232,38 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         assocSection.appendChild(createNode("div", { className: "panel-heading", children: [createNode("h3", { text: "Associated Entities" })] }));
 
         const circlesNode = createNode("div", { className: "list" });
-        const associatedCircles = state.data.circles.filter((circle) => associations.circleIds.includes(circle.id));
+        const circleMemberships = associations.circleMemberships || [];
+        const circleMembershipById = new Map(
+            circleMemberships.map((membership) => [membership.social_circle_id, membership])
+        );
+        const associatedCircles = sortAssociationsByActivity(
+            state.data.circles
+                .filter((circle) => associations.circleIds.includes(circle.id))
+                .map((circle) => {
+                    const membership = circleMembershipById.get(circle.id) || {};
+                    return { circle, membership, ...membership };
+                })
+        );
         renderSimpleList(
             circlesNode,
             associatedCircles,
-            (circle) => {
-                const item = createListItem(circle.name, "Social circle");
+            ({ circle, membership }) => {
+                const rangeLabel = associationDateRangeLabel(membership.start_date, membership.end_date);
+                const actionsNode = createNode("div", { className: "list-actions" });
+                actionsNode.addEventListener("click", (event) => event.stopPropagation());
+                const dateEditor = createAssociationDateEditor(membership, (dateRange) => (
+                    actions.updateCircleMemberDates(circle.id, person.id, dateRange)
+                ));
+                actionsNode.appendChild(dateEditor.editButton);
+                actionsNode.appendChild(dateEditor.form);
+                const item = createListItem(
+                    circle.name,
+                    ["Social circle", rangeLabel].filter(Boolean).join(" · "),
+                    actionsNode,
+                );
+                if (!isAssociationActive(membership)) {
+                    item.classList.add("association-card--inactive");
+                }
                 bindEntityNavigation(item, "circles", circle.id, async () => {
                     state.activeSection = "circles";
                     await actions.selectCircle(circle.id);
@@ -1266,6 +1278,7 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
             ? availableCircles.map((circle) => ({ value: circle.id, label: circle.name }))
             : [{ value: "", label: "No available circles" }];
         circleForm.appendChild(createSelectNode(circleOptions, "", { name: "circle_id", disabled: availableCircles.length ? undefined : true }));
+        circleForm.appendChild(createAssociationDateFields());
         circleForm.appendChild(createButtonNode("Add", "primary-button", null, { type: "submit", disabled: !availableCircles.length }));
         circleForm.addEventListener("submit", async (event) => {
             event.preventDefault();
@@ -1273,7 +1286,10 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
             if (!values.circle_id) {
                 return;
             }
-            await actions.addCircleMember(Number(values.circle_id), person.id);
+            await actions.addCircleMember(Number(values.circle_id), person.id, {
+                start_date: values.start_date || null,
+                end_date: values.end_date || null,
+            });
         });
         const { wrapper: circleFormWrapper, trigger: circleFormTrigger } = wrapCollapsible("+ Add", circleForm);
         assocSection.appendChild(createNode("div", { className: "panel-heading", children: [createNode("h4", { text: "Circles" }), circleFormTrigger] }));
@@ -1320,11 +1336,22 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         assocSection.appendChild(eventsNode);
 
         const brandsNode = createNode("div", { className: "list" });
-        const associatedBrands = state.data.brands.filter((brand) => associations.brandIds.includes(brand.id));
+        const brandMemberships = associations.brandMemberships || [];
+        const brandMembershipById = new Map(
+            brandMemberships.map((membership) => [membership.brand_id, membership])
+        );
+        const associatedBrands = sortAssociationsByActivity(
+            state.data.brands
+                .filter((brand) => associations.brandIds.includes(brand.id))
+                .map((brand) => {
+                    const membership = brandMembershipById.get(brand.id) || {};
+                    return { brand, membership, ...membership };
+                })
+        );
         renderSimpleList(
             brandsNode,
             associatedBrands,
-            (brand) => {
+            ({ brand, membership }) => {
                 const isExplicit = (associations.explicitBrandIds || []).includes(brand.id);
                 const actionsNode = isExplicit ? createNode("div", { className: "list-actions" }) : null;
                 if (actionsNode) {
@@ -1375,9 +1402,18 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                     actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                         await actions.removeBrandMember(brand.id, person.id);
                     }));
+                    const dateEditor = createAssociationDateEditor(membership, (dateRange) => (
+                        actions.updateBrandMemberDates(brand.id, person.id, dateRange)
+                    ));
+                    actionsNode.appendChild(dateEditor.editButton);
+                    actionsNode.appendChild(dateEditor.form);
                 }
 
-                const item = createListItem(brand.name, "Brand", actionsNode);
+                const rangeLabel = associationDateRangeLabel(membership.start_date, membership.end_date);
+                const item = createListItem(brand.name, ["Brand", rangeLabel].filter(Boolean).join(" · "), actionsNode);
+                if (isExplicit && !isAssociationActive(membership)) {
+                    item.classList.add("association-card--inactive");
+                }
                 bindEntityNavigation(item, "brands", brand.id, async () => {
                     state.activeSection = "brands";
                     await actions.selectBrand(brand.id);
@@ -1400,12 +1436,16 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
             brandTypeSelect.appendChild(createNode("option", { attrs: { value: typeEntry.name }, text: typeEntry.name }));
         });
         brandForm.appendChild(brandTypeSelect);
+        brandForm.appendChild(createAssociationDateFields());
         brandForm.appendChild(createButtonNode("Add", "primary-button", null, { type: "submit", disabled: !availableBrands.length }));
         brandForm.addEventListener("submit", async (e) => {
             e.preventDefault();
             const vals = createFormDataObject(brandForm);
             if (!vals.brand_id) return;
-            await actions.addBrandMember(Number(vals.brand_id), person.id, vals.type || null);
+            await actions.addBrandMember(Number(vals.brand_id), person.id, vals.type || null, {
+                start_date: vals.start_date || null,
+                end_date: vals.end_date || null,
+            });
         });
         const { wrapper: brandFormWrapper, trigger: brandFormTrigger } = wrapCollapsible("+ Add", brandForm);
         assocSection.appendChild(createNode("div", { className: "panel-heading", children: [createNode("h4", { text: "Brands" }), brandFormTrigger] }));

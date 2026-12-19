@@ -83,6 +83,8 @@ class PersonLocationEmbedded(BaseModel):
     location: str
     created_at: datetime
     updated_at: datetime
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
 
 
 class PersonRelationshipEmbedded(BaseModel):
@@ -105,6 +107,17 @@ class PersonBrandMembershipEmbedded(BaseModel):
     brand_id: int
     person_id: int
     type: Optional[str]
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+
+
+class PersonCircleMembershipEmbedded(BaseModel):
+    """Social circle membership for person detail responses."""
+
+    social_circle_id: int
+    person_id: int
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
 
 
 class PersonEventParticipationEmbedded(BaseModel):
@@ -131,4 +144,5 @@ class PersonDetailResponse(PersonListResponse):
     locations: list[PersonLocationEmbedded] = []
     relationships: list[PersonRelationshipEmbedded] = []
     brand_memberships: list[PersonBrandMembershipEmbedded] = []
+    circle_memberships: list[PersonCircleMembershipEmbedded] = []
     event_participations: list[PersonEventParticipationEmbedded] = []

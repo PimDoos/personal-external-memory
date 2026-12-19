@@ -1,6 +1,13 @@
 import { clearNodeChildren, createButtonNode, createFormDataObject, createNode, createSelectNode, withButtonLoading, wrapCollapsible } from "../dom.js";
 import { createCombobox } from "../combobox.js";
 import { createPersonAvatar } from "../avatar.js";
+import {
+    associationDateRangeLabel,
+    createAssociationDateEditor,
+    createAssociationDateFields,
+    isAssociationActive,
+    sortAssociationsByActivity,
+} from "../associationDates.js";
 
 export function createBrandsRenderer({ state, caches, actions, common }) {
     const { filtered, sortItems, createListItem, createAssociatedPeopleAvatarRow, renderSimpleList } = common;
@@ -69,7 +76,7 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
         const membersList = createNode("div", { className: "list" });
         renderSimpleList(
             membersList,
-            members,
+            sortAssociationsByActivity(members),
             (member) => {
                 const personId = member.person_id || member;
                 const person = state.data.people.find((p) => p.id === personId);
@@ -115,10 +122,24 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
                 actionsNode.appendChild(typeSelect);
                 actionsNode.appendChild(saveButton);
                 actionsNode.appendChild(cancelButton);
+                const dateEditor = createAssociationDateEditor(member, (dateRange) => (
+                    actions.updateBrandMemberDates(brand.id, personId, dateRange)
+                ));
+                actionsNode.appendChild(dateEditor.editButton);
+                actionsNode.appendChild(dateEditor.form);
                 actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                     await actions.removeBrandMember(brand.id, personId);
                 }));
-                const item = createListItem(personName, member.type || "(no type)", actionsNode, avatar);
+                const rangeLabel = associationDateRangeLabel(member.start_date, member.end_date);
+                const item = createListItem(
+                    personName,
+                    [member.type || "(no type)", rangeLabel].filter(Boolean).join(" · "),
+                    actionsNode,
+                    avatar
+                );
+                if (!isAssociationActive(member)) {
+                    item.classList.add("association-card--inactive");
+                }
                 bindEntityNavigation(item, "people", personId, async () => {
                     await actions.openPersonFromContext(personId);
                 });
@@ -175,6 +196,7 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
                     ],
                 })
             );
+            form.appendChild(createAssociationDateFields());
             form.appendChild(
                 createButtonNode("Add", "primary-button", null, { type: "submit" })
             );
@@ -182,7 +204,10 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
             form.addEventListener("submit", async (event) => {
                 event.preventDefault();
                 const payload = createFormDataObject(form);
-                await actions.addBrandMember(brand.id, Number(payload.person_id), payload.type || null);
+                await actions.addBrandMember(brand.id, Number(payload.person_id), payload.type || null, {
+                    start_date: payload.start_date || null,
+                    end_date: payload.end_date || null,
+                });
                 form.reset();
             });
 
@@ -252,6 +277,7 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Location" }), locationInput] }));
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Type" }), typeInput] }));
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Optional label" }), labelInput] }));
+        form.appendChild(createAssociationDateFields());
         form.appendChild(createButtonNode("Add location", "primary-button", null, { type: "submit" }));
 
         form.addEventListener("submit", async (event) => {
@@ -290,6 +316,7 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
             placeholder: availableLocations.length ? "Search locations…" : "No available locations",
             disabled: !availableLocations.length,
         }));
+        form.appendChild(createAssociationDateFields());
         form.appendChild(createButtonNode("Assign", "primary-button", null, { type: "submit", disabled: !availableLocations.length }));
 
         form.addEventListener("submit", async (event) => {
@@ -298,7 +325,10 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
             if (!payload.location_id) {
                 return;
             }
-            await actions.associateLocationToBrand(Number(payload.location_id), brandId);
+            await actions.associateLocationToBrand(Number(payload.location_id), brandId, {
+                start_date: payload.start_date || null,
+                end_date: payload.end_date || null,
+            });
         });
 
         return form;
@@ -329,15 +359,27 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
         const list = createNode("div", { className: "list" });
         renderSimpleList(
             list,
-            locations,
+            sortAssociationsByActivity(locations),
             (location) => {
-                const subtitle = [location.location_type || "", location.location || ""].filter(Boolean).join(" · ");
+                const subtitle = [
+                    location.location_type || "",
+                    location.location || "",
+                    associationDateRangeLabel(location.start_date, location.end_date),
+                ].filter(Boolean).join(" · ");
                 const actionsNode = createNode("div", { className: "list-actions" });
                 actionsNode.addEventListener("click", (e) => e.stopPropagation());
+                const dateEditor = createAssociationDateEditor(location, (dateRange) => (
+                    actions.updateLocationAssociationDates(location.id, "brand", brand.id, dateRange)
+                ));
+                actionsNode.appendChild(dateEditor.editButton);
+                actionsNode.appendChild(dateEditor.form);
                 actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                     await actions.removeLocationFromBrand(location.id, brand.id);
                 }));
                 const item = createListItem(displayLocationLabel(location), subtitle, actionsNode);
+                if (!isAssociationActive(location)) {
+                    item.classList.add("association-card--inactive");
+                }
                 item.classList.add("clickable");
                 item.addEventListener("click", async () => {
                     state.activeSection = "locations";

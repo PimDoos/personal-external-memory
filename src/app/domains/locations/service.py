@@ -1,6 +1,6 @@
 """Locations domain - business logic."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import re
 
 from sqlalchemy import select
@@ -16,7 +16,7 @@ from app.infrastructure.models import (
     Person,
     SocialCircle,
 )
-from app.infrastructure.exceptions import NotFoundError
+from app.infrastructure.exceptions import NotFoundError, ValidationError
 
 
 ENTITY_MODEL_BY_TYPE = {
@@ -265,11 +265,18 @@ class LocationService:
         await self.session.flush()
 
     async def associate_with_entity(
-        self, location_id: int, entity_type: str, entity_id: int, user_id: int
+        self,
+        location_id: int,
+        entity_type: str,
+        entity_id: int,
+        user_id: int,
+        start_date: date | None = None,
+        end_date: date | None = None,
     ) -> None:
         """Associate a location with an entity."""
         await self.get(location_id, user_id)
         await self._ensure_entity_owned(entity_type, entity_id, user_id)
+        self._validate_date_range(start_date, end_date)
 
         # Check if association already exists
         stmt = select(LocationAssociation).where(
@@ -286,9 +293,45 @@ class LocationService:
             location_id=location_id,
             entity_type=entity_type,
             entity_id=entity_id,
+            start_date=start_date,
+            end_date=end_date,
         )
         self.session.add(association)
         await self.session.flush()
+
+    @staticmethod
+    def _validate_date_range(
+        start_date: date | None, end_date: date | None
+    ) -> None:
+        if start_date and end_date and end_date < start_date:
+            raise ValidationError("End date cannot be before start date")
+
+    async def update_association_dates(
+        self,
+        location_id: int,
+        entity_type: str,
+        entity_id: int,
+        user_id: int,
+        start_date: date | None,
+        end_date: date | None,
+    ) -> LocationAssociation:
+        await self.get(location_id, user_id)
+        await self._ensure_entity_owned(entity_type, entity_id, user_id)
+        self._validate_date_range(start_date, end_date)
+
+        stmt = select(LocationAssociation).where(
+            (LocationAssociation.location_id == location_id)
+            & (LocationAssociation.entity_type == entity_type)
+            & (LocationAssociation.entity_id == entity_id)
+        )
+        association = (await self.session.execute(stmt)).scalar_one_or_none()
+        if not association:
+            raise NotFoundError("Location is not associated with this entity")
+
+        association.start_date = start_date
+        association.end_date = end_date
+        await self.session.flush()
+        return association
 
     async def remove_association(
         self, location_id: int, entity_type: str, entity_id: int, user_id: int

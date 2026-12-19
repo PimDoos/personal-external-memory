@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.associations.schemas import (
+    AssociationDateRangeUpdateRequest,
     CircleMemberRequest,
     CircleMemberResponse,
     CircleEventRequest,
@@ -38,7 +39,11 @@ async def add_member_to_circle(
     """Add a person to a social circle."""
     service = CircleMemberService(db)
     member = await service.add_member_to_circle(
-        request.social_circle_id, request.person_id, current_user.id
+        request.social_circle_id,
+        request.person_id,
+        current_user.id,
+        request.start_date,
+        request.end_date,
     )
     await db.commit()
     return member
@@ -56,6 +61,30 @@ async def remove_member_from_circle(
     await service.remove_member_from_circle(social_circle_id, person_id, current_user.id)
     await db.commit()
     return {"message": "Person removed from circle successfully"}
+
+
+@router.put(
+    "/circle-members/{social_circle_id}/{person_id}/dates",
+    response_model=CircleMemberResponse,
+)
+async def update_circle_member_dates(
+    social_circle_id: int,
+    person_id: int,
+    request: AssociationDateRangeUpdateRequest,
+    current_user: CurrentUser,
+    db: AsyncSession = Depends(get_db),
+) -> CircleMemberResponse:
+    """Update a circle membership's date range."""
+    service = CircleMemberService(db)
+    member = await service.update_member_dates(
+        social_circle_id,
+        person_id,
+        current_user.id,
+        request.start_date,
+        request.end_date,
+    )
+    await db.commit()
+    return member
 
 
 # ===== Event Participants =====
@@ -134,7 +163,12 @@ async def add_member_to_brand(
     """Add a person to a brand."""
     service = BrandAssociationService(db)
     association = await service.add_member_to_brand(
-        request.brand_id, request.person_id, current_user.id, request.type
+        request.brand_id,
+        request.person_id,
+        current_user.id,
+        request.type,
+        request.start_date,
+        request.end_date,
     )
     await db.commit()
     return association
@@ -152,6 +186,30 @@ async def remove_member_from_brand(
     await service.remove_member_from_brand(brand_id, person_id, current_user.id)
     await db.commit()
     return {"message": "Person removed from brand successfully"}
+
+
+@router.put(
+    "/brand-members/{brand_id}/{person_id}/dates",
+    response_model=BrandAssociationResponse,
+)
+async def update_brand_member_dates(
+    brand_id: int,
+    person_id: int,
+    request: AssociationDateRangeUpdateRequest,
+    current_user: CurrentUser,
+    db: AsyncSession = Depends(get_db),
+) -> BrandAssociationResponse:
+    """Update a brand association's date range."""
+    service = BrandAssociationService(db)
+    association = await service.update_member_dates(
+        brand_id,
+        person_id,
+        current_user.id,
+        request.start_date,
+        request.end_date,
+    )
+    await db.commit()
+    return association
 
 
 @router.put("/brand-members/{brand_id}/{person_id}/type")

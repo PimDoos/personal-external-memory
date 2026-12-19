@@ -67,27 +67,37 @@ class SocialCircleService:
         await self.session.delete(circle)
         await self.session.flush()
 
-    async def _related_maps(self, circle_ids: list[int]) -> dict[str, dict[int, list[int]]]:
+    async def _related_maps(self, circle_ids: list[int]) -> dict[str, dict[int, list]]:
         if not circle_ids:
             return {
                 "member_ids": {},
+                "members": {},
                 "event_ids": {},
                 "location_ids": {},
+                "location_associations": {},
             }
 
         member_ids = {circle_id: [] for circle_id in circle_ids}
+        members = {circle_id: [] for circle_id in circle_ids}
         event_ids = {circle_id: [] for circle_id in circle_ids}
         location_ids = {circle_id: [] for circle_id in circle_ids}
+        location_associations = {circle_id: [] for circle_id in circle_ids}
 
         member_rows = (
             await self.session.execute(
-                select(CircleMember.social_circle_id, CircleMember.person_id).where(
-                    CircleMember.social_circle_id.in_(circle_ids)
-                )
+                select(CircleMember).where(CircleMember.social_circle_id.in_(circle_ids))
             )
-        ).all()
-        for circle_id, person_id in member_rows:
-            member_ids[circle_id].append(person_id)
+        ).scalars().all()
+        for member in member_rows:
+            member_ids[member.social_circle_id].append(member.person_id)
+            members[member.social_circle_id].append(
+                {
+                    "social_circle_id": member.social_circle_id,
+                    "person_id": member.person_id,
+                    "start_date": member.start_date,
+                    "end_date": member.end_date,
+                }
+            )
 
         event_rows = (
             await self.session.execute(
@@ -101,19 +111,30 @@ class SocialCircleService:
 
         location_rows = (
             await self.session.execute(
-                select(LocationAssociation.entity_id, LocationAssociation.location_id).where(
+                select(LocationAssociation).where(
                     LocationAssociation.entity_type == "social_circle",
                     LocationAssociation.entity_id.in_(circle_ids),
                 )
             )
-        ).all()
-        for circle_id, location_id in location_rows:
+        ).scalars().all()
+        for association in location_rows:
+            circle_id = association.entity_id
+            location_id = association.location_id
             location_ids[circle_id].append(location_id)
+            location_associations[circle_id].append(
+                {
+                    "location_id": location_id,
+                    "start_date": association.start_date,
+                    "end_date": association.end_date,
+                }
+            )
 
         return {
             "member_ids": member_ids,
+            "members": members,
             "event_ids": event_ids,
             "location_ids": location_ids,
+            "location_associations": location_associations,
         }
 
     async def list_with_related(
@@ -137,8 +158,10 @@ class SocialCircleService:
                 created_at=circle.created_at,
                 updated_at=circle.updated_at,
                 member_ids=maps["member_ids"].get(circle.id, []),
+                members=maps["members"].get(circle.id, []),
                 event_ids=maps["event_ids"].get(circle.id, []),
                 location_ids=maps["location_ids"].get(circle.id, []),
+                location_associations=maps["location_associations"].get(circle.id, []),
             )
             for circle in circles
         ]
@@ -156,6 +179,8 @@ class SocialCircleService:
             created_at=circle.created_at,
             updated_at=circle.updated_at,
             member_ids=maps["member_ids"].get(circle.id, []),
+            members=maps["members"].get(circle.id, []),
             event_ids=maps["event_ids"].get(circle.id, []),
             location_ids=maps["location_ids"].get(circle.id, []),
+            location_associations=maps["location_associations"].get(circle.id, []),
         )

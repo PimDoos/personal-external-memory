@@ -1,5 +1,7 @@
 """Associations domain - schemas for working with associations."""
 
+from datetime import date
+
 from pydantic import BaseModel
 
 
@@ -8,6 +10,15 @@ class CircleMemberRequest(BaseModel):
 
     social_circle_id: int
     person_id: int
+    start_date: date | None = None
+    end_date: date | None = None
+
+
+class AssociationDateRangeUpdateRequest(BaseModel):
+    """Update an association's date range."""
+
+    start_date: date | None = None
+    end_date: date | None = None
 
 
 class CircleMemberResponse(BaseModel):
@@ -15,6 +26,8 @@ class CircleMemberResponse(BaseModel):
 
     social_circle_id: int
     person_id: int
+    start_date: date | None
+    end_date: date | None
 
     class Config:
         """Pydantic config."""
@@ -57,6 +70,8 @@ class BrandAssociationRequest(BaseModel):
     brand_id: int
     person_id: int
     type: str | None = None  # employee, owner, customer, etc.
+    start_date: date | None = None
+    end_date: date | None = None
 
 
 class BrandAssociationResponse(BaseModel):
@@ -65,6 +80,8 @@ class BrandAssociationResponse(BaseModel):
     brand_id: int
     person_id: int
     type: str | None
+    start_date: date | None
+    end_date: date | None
 
     class Config:
         """Pydantic config."""

@@ -1,6 +1,6 @@
 """Social circles domain - schemas."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from pydantic import BaseModel
@@ -41,12 +41,31 @@ class SocialCircleResponse(BaseModel):
         from_attributes = True
 
 
+class CircleMemberEmbedded(BaseModel):
+    """Circle membership date range."""
+
+    social_circle_id: int
+    person_id: int
+    start_date: date | None = None
+    end_date: date | None = None
+
+
+class CircleLocationAssociationEmbedded(BaseModel):
+    """Location association date range for a circle."""
+
+    location_id: int
+    start_date: date | None = None
+    end_date: date | None = None
+
+
 class SocialCircleListResponse(SocialCircleResponse):
     """Social circle list payload with related summaries."""
 
     member_ids: list[int] = []
+    members: list[CircleMemberEmbedded] = []
     event_ids: list[int] = []
     location_ids: list[int] = []
+    location_associations: list[CircleLocationAssociationEmbedded] = []
 
 
 class SocialCircleDetailResponse(SocialCircleListResponse):

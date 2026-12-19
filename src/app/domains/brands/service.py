@@ -61,10 +61,11 @@ class BrandService:
 
     async def _related_maps(self, brand_ids: list[int]) -> dict[str, dict[int, list]]:
         if not brand_ids:
-            return {"members": {}, "location_ids": {}}
+            return {"members": {}, "location_ids": {}, "location_associations": {}}
 
         members = {brand_id: [] for brand_id in brand_ids}
         location_ids = {brand_id: [] for brand_id in brand_ids}
+        location_associations = {brand_id: [] for brand_id in brand_ids}
 
         member_rows = (
             await self.session.execute(
@@ -77,21 +78,36 @@ class BrandService:
                     "brand_id": member.brand_id,
                     "person_id": member.person_id,
                     "type": member.type,
+                    "start_date": member.start_date,
+                    "end_date": member.end_date,
                 }
             )
 
         location_rows = (
             await self.session.execute(
-                select(LocationAssociation.entity_id, LocationAssociation.location_id).where(
+                select(LocationAssociation).where(
                     LocationAssociation.entity_type == "brand",
                     LocationAssociation.entity_id.in_(brand_ids),
                 )
             )
-        ).all()
-        for brand_id, location_id in location_rows:
+        ).scalars().all()
+        for association in location_rows:
+            brand_id = association.entity_id
+            location_id = association.location_id
             location_ids[brand_id].append(location_id)
+            location_associations[brand_id].append(
+                {
+                    "location_id": location_id,
+                    "start_date": association.start_date,
+                    "end_date": association.end_date,
+                }
+            )
 
-        return {"members": members, "location_ids": location_ids}
+        return {
+            "members": members,
+            "location_ids": location_ids,
+            "location_associations": location_associations,
+        }
 
     async def list_with_related(self, user_id: int, skip: int = 0, limit: int | None = None) -> list[BrandListResponse]:
         """List brands with related summaries."""
@@ -112,6 +128,7 @@ class BrandService:
                 updated_at=brand.updated_at,
                 members=maps["members"].get(brand.id, []),
                 location_ids=maps["location_ids"].get(brand.id, []),
+                location_associations=maps["location_associations"].get(brand.id, []),
             )
             for brand in brands
         ]
@@ -129,4 +146,5 @@ class BrandService:
             updated_at=brand.updated_at,
             members=maps["members"].get(brand.id, []),
             location_ids=maps["location_ids"].get(brand.id, []),
+            location_associations=maps["location_associations"].get(brand.id, []),
         )

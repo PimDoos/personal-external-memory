@@ -2,6 +2,8 @@ import { createNode } from "../dom.js";
 import { createPersonAvatar, getAvatarInitials, getEntityAvatarPalette } from "../avatar.js";
 import { createCombobox } from "../combobox.js";
 
+import { isAssociationActive } from "../associationDates.js";
+
 const EDGE_COLORS = {
     relationship: "#c5483f",
     affiliation: "#3674cf",
@@ -479,13 +481,15 @@ export function createTopologyRenderer({ state, caches, actions }) {
                 label: relationship.relationship_type || "",
                 emoji: relationEmoji(relationship.relationship_type),
                 weight: 1 + eventCount,
+                inactive: !isAssociationActive(relationship),
             });
         });
 
         state.data.circles.forEach((circle) => {
             const members = (caches.topology.circleMembersByCircleId.get(circle.id) || [])
-                .filter((memberId) => personIds.has(memberId));
-            members.forEach((memberId) => {
+                .filter((member) => personIds.has(Number(member.person_id ?? member)));
+            members.forEach((member) => {
+                const memberId = Number(member.person_id ?? member);
                 const pairKey = `${memberId}:${circle.id}`;
                 addEdge({
                     id: `membership:${pairKey}`,
@@ -494,21 +498,23 @@ export function createTopologyRenderer({ state, caches, actions }) {
                     target: `circle:${circle.id}`,
                     weight: 1,
                     label: "Social circle membership",
+                    inactive: !isAssociationActive(member),
                 });
             });
         });
 
-        (caches.topology.personBrandAffiliations || new Map()).forEach((brandSet, personId) => {
+        (caches.topology.personBrandAffiliations || new Map()).forEach((brandAssociations, personId) => {
             if (!personIds.has(personId)) {
                 return;
             }
-            [...brandSet].forEach((brandId) => {
+            brandAssociations.forEach((association, brandId) => {
                 addEdge({
                     id: `affiliation:${personId}:${brandId}`,
                     type: "affiliation",
                     source: `person:${personId}`,
                     target: `brand:${brandId}`,
                     label: "Affiliation",
+                    inactive: !isAssociationActive(association),
                 });
             });
         });
@@ -561,6 +567,7 @@ export function createTopologyRenderer({ state, caches, actions }) {
                     source: `location:${locationId}`,
                     target: `${entity}:${association.entity_id}`,
                     label: `${ENTITY_LABELS[entity]} location`,
+                    inactive: !isAssociationActive(association),
                 });
             });
         });
@@ -817,7 +824,10 @@ export function createTopologyRenderer({ state, caches, actions }) {
                 path.setAttribute("fill", "none");
                 path.setAttribute("stroke", EDGE_COLORS[edge.type] || "#888");
                 path.setAttribute("stroke-width", String(edge.weight ? Math.min(7, 1 + edge.weight * 0.45) : 2));
-                path.setAttribute("opacity", hasHoverFocus ? (isConnectedToHoveredNode ? "1" : "0.18") : "0.78");
+                const opacity = edge.inactive
+                    ? "0.5"
+                    : (hasHoverFocus ? (isConnectedToHoveredNode ? "1" : "0.18") : "0.78");
+                path.setAttribute("opacity", opacity);
                 if (isConnectedToHoveredNode) {
                     path.setAttribute("stroke-width", String((edge.weight ? Math.min(7, 1 + edge.weight * 0.45) : 2) + 1.25));
                 }

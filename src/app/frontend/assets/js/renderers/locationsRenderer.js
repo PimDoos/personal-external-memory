@@ -1,6 +1,11 @@
 import { clearNodeChildren, createButtonNode, createFormDataObject, createNode, createSelectNode, withButtonLoading } from "../dom.js";
 import { formatDateTime } from "../ui.js";
 import {
+    associationDateRangeLabel,
+    createAssociationDateEditor,
+    isAssociationActive,
+} from "../associationDates.js";
+import {
     addLocationRadiusLayer,
     createLocationMarkerIcon,
     getLocationMarkerRule,
@@ -584,6 +589,11 @@ export function createLocationsRenderer({ state, caches, actions, common }) {
         const locationRadius = location.radius ?? 50;
         const associationsWithIndex = associations.map((association, index) => ({ association, index }));
         associationsWithIndex.sort((left, right) => {
+            const activityDelta = Number(isAssociationActive(right.association))
+                - Number(isAssociationActive(left.association));
+            if (activityDelta !== 0) {
+                return activityDelta;
+            }
             const leftEntity = resolveAssociatedEntity(left.association);
             const rightEntity = resolveAssociatedEntity(right.association);
             const leftIsEvent = left.association.entity_type === "event";
@@ -655,9 +665,37 @@ export function createLocationsRenderer({ state, caches, actions, common }) {
                     return createListItem(`Unknown #${association.entity_id}`, association.entity_type);
                 }
 
+                const actionsNode = createNode("div", { className: "list-actions" });
+                actionsNode.addEventListener("click", (event) => event.stopPropagation());
+                const dateEditor = createAssociationDateEditor(association, (dateRange) => (
+                    actions.updateLocationAssociationDates(
+                        location.id,
+                        association.entity_type,
+                        association.entity_id,
+                        dateRange,
+                    )
+                ));
+                actionsNode.appendChild(dateEditor.editButton);
+                actionsNode.appendChild(dateEditor.form);
                 const item = entity.section === "events" && entity.event
                     ? createEventCard(entity.event)
-                    : createListItem(entity.title, entity.subtitle);
+                    : createListItem(
+                        entity.title,
+                        [entity.subtitle, associationDateRangeLabel(association.start_date, association.end_date)]
+                            .filter(Boolean)
+                            .join(" · "),
+                        actionsNode,
+                    );
+                if (entity.section === "events" && entity.event) {
+                    item.appendChild(actionsNode);
+                    const rangeLabel = associationDateRangeLabel(association.start_date, association.end_date);
+                    if (rangeLabel) {
+                        item.appendChild(createNode("p", { className: "muted", text: rangeLabel }));
+                    }
+                }
+                if (!isAssociationActive(association)) {
+                    item.classList.add("association-card--inactive");
+                }
                 bindEntityNavigation(item, entity.section, association.entity_id, entity.open);
                 return item;
             },

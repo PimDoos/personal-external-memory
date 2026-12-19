@@ -93,6 +93,7 @@ class PersonService:
                 "locations": {},
                 "relationships": {},
                 "circle_ids": {},
+                "circle_memberships": {},
                 "event_participations": {},
                 "brand_memberships": {},
                 "explicit_brand_ids": {},
@@ -103,6 +104,9 @@ class PersonService:
         locations_map: dict[int, list[dict[str, Any]]] = {person_id: [] for person_id in person_ids}
         relationships_map: dict[int, list[dict[str, Any]]] = {person_id: [] for person_id in person_ids}
         circle_ids_map: dict[int, list[int]] = {person_id: [] for person_id in person_ids}
+        circle_memberships_map: dict[int, list[dict[str, Any]]] = {
+            person_id: [] for person_id in person_ids
+        }
         event_participations_map: dict[int, list[dict[str, Any]]] = {person_id: [] for person_id in person_ids}
         brand_memberships_map: dict[int, list[dict[str, Any]]] = {person_id: [] for person_id in person_ids}
         explicit_brand_ids_map: dict[int, list[int]] = {person_id: [] for person_id in person_ids}
@@ -136,7 +140,12 @@ class PersonService:
             )
 
         locations_stmt = (
-            select(LocationAssociation.entity_id, Location)
+            select(
+                LocationAssociation.entity_id,
+                LocationAssociation.start_date,
+                LocationAssociation.end_date,
+                Location,
+            )
             .join(Location, Location.id == LocationAssociation.location_id)
             .where(
                 LocationAssociation.entity_type == "person",
@@ -145,7 +154,7 @@ class PersonService:
             )
         )
         location_rows = (await self.session.execute(locations_stmt)).all()
-        for entity_id, location in location_rows:
+        for entity_id, start_date, end_date, location in location_rows:
             locations_map[entity_id].append(
                 {
                     "id": location.id,
@@ -154,6 +163,8 @@ class PersonService:
                     "location": location.location,
                     "created_at": location.created_at,
                     "updated_at": location.updated_at,
+                    "start_date": start_date,
+                    "end_date": end_date,
                 }
             )
 
@@ -206,13 +217,21 @@ class PersonService:
                 relationships_map[rel.person_id_2].append(rel_payload)
 
         circle_stmt = (
-            select(CircleMember.person_id, CircleMember.social_circle_id)
+            select(CircleMember)
             .join(SocialCircle, SocialCircle.id == CircleMember.social_circle_id)
             .where(CircleMember.person_id.in_(person_ids), SocialCircle.user_id == user_id)
         )
-        circle_rows = (await self.session.execute(circle_stmt)).all()
-        for person_id, circle_id in circle_rows:
-            circle_ids_map[person_id].append(circle_id)
+        circle_rows = (await self.session.execute(circle_stmt)).scalars().all()
+        for membership in circle_rows:
+            circle_ids_map[membership.person_id].append(membership.social_circle_id)
+            circle_memberships_map[membership.person_id].append(
+                {
+                    "social_circle_id": membership.social_circle_id,
+                    "person_id": membership.person_id,
+                    "start_date": membership.start_date,
+                    "end_date": membership.end_date,
+                }
+            )
 
         participation_stmt = (
             select(EventParticipant.person_id, EventParticipant.event_id, EventParticipant.role)
@@ -230,17 +249,21 @@ class PersonService:
             )
 
         brand_stmt = (
-            select(BrandAssociation.person_id, BrandAssociation.brand_id, BrandAssociation.type)
+            select(BrandAssociation)
             .join(Brand, Brand.id == BrandAssociation.brand_id)
             .where(BrandAssociation.person_id.in_(person_ids), Brand.user_id == user_id)
         )
-        brand_rows = (await self.session.execute(brand_stmt)).all()
-        for person_id, brand_id, member_type in brand_rows:
+        brand_rows = (await self.session.execute(brand_stmt)).scalars().all()
+        for membership in brand_rows:
+            person_id = membership.person_id
+            brand_id = membership.brand_id
             brand_memberships_map[person_id].append(
                 {
                     "brand_id": brand_id,
                     "person_id": person_id,
-                    "type": member_type,
+                    "type": membership.type,
+                    "start_date": membership.start_date,
+                    "end_date": membership.end_date,
                 }
             )
             explicit_brand_ids_map[person_id].append(brand_id)
@@ -251,6 +274,7 @@ class PersonService:
             "locations": locations_map,
             "relationships": relationships_map,
             "circle_ids": circle_ids_map,
+            "circle_memberships": circle_memberships_map,
             "event_participations": event_participations_map,
             "brand_memberships": brand_memberships_map,
             "explicit_brand_ids": explicit_brand_ids_map,
@@ -310,6 +334,7 @@ class PersonService:
             locations=related_maps["locations"].get(person.id, []),
             relationships=related_maps["relationships"].get(person.id, []),
             brand_memberships=related_maps["brand_memberships"].get(person.id, []),
+            circle_memberships=related_maps["circle_memberships"].get(person.id, []),
             event_participations=event_participations,
         )
 

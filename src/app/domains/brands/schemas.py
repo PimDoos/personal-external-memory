@@ -1,6 +1,6 @@
 """Brands domain - schemas."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from pydantic import BaseModel
@@ -44,6 +44,16 @@ class BrandMemberEmbedded(BaseModel):
     brand_id: int
     person_id: int
     type: Optional[str]
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+
+
+class BrandLocationAssociationEmbedded(BaseModel):
+    """Location association date range for a brand."""
+
+    location_id: int
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
 
 
 class BrandListResponse(BrandResponse):
@@ -51,6 +61,7 @@ class BrandListResponse(BrandResponse):
 
     members: list[BrandMemberEmbedded] = []
     location_ids: list[int] = []
+    location_associations: list[BrandLocationAssociationEmbedded] = []
 
 
 class BrandDetailResponse(BrandListResponse):
