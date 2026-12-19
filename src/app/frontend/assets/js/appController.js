@@ -1176,7 +1176,13 @@ export function createAppController() {
         }
         const request = (async () => {
             const circle = await api.circles.get(circleId);
-            caches.circleMembers.set(circleId, circle.member_ids || []);
+            const memberIds = circle.member_ids || [];
+            caches.circleMembers.set(circleId, memberIds);
+            caches.topology.circleMembersByCircleId.set(circleId, memberIds);
+            const circleSummary = state.data.circles.find((entry) => entry.id === circleId);
+            if (circleSummary) {
+                circleSummary.member_ids = memberIds;
+            }
             caches.circleLocations.set(
                 circleId,
                 (circle.location_ids || [])
@@ -1215,7 +1221,13 @@ export function createAppController() {
         }
         const request = (async () => {
             const brand = await api.brands.get(brandId);
-            caches.brandMembers.set(brandId, brand.members || []);
+            const members = brand.members || [];
+            caches.brandMembers.set(brandId, members);
+            caches.topology.brandMembersByBrandId.set(brandId, members);
+            const brandSummary = state.data.brands.find((entry) => entry.id === brandId);
+            if (brandSummary) {
+                brandSummary.members = members;
+            }
             caches.brandLocations.set(
                 brandId,
                 (brand.location_ids || [])
@@ -1246,13 +1258,15 @@ export function createAppController() {
         }
         const request = (async () => {
             const event = await api.events.get(eventId);
+            const participants = event.participants || [];
             const existingEvent = state.data.events.find((entry) => entry.id === eventId);
             if (existingEvent) {
-                existingEvent.participants = event.participants || [];
+                existingEvent.participants = participants;
                 existingEvent.circle_ids = event.circle_ids || [];
                 existingEvent.location_ids = event.location_ids || [];
             }
-            caches.eventParticipants.set(eventId, event.participants || []);
+            caches.eventParticipants.set(eventId, participants);
+            caches.topology.eventParticipantsByEventId.set(eventId, participants);
             caches.eventCircles.set(
                 eventId,
                 state.data.circles.filter((circle) => (event.circle_ids || []).includes(circle.id))
@@ -1303,24 +1317,30 @@ export function createAppController() {
         await loadEventDetail(eventId);
     }
 
-    async function loadLocationDetail(locationId) {
-        if (caches.locationAssociations.has(locationId)) {
+    async function loadLocationDetail(locationId, { force = false } = {}) {
+        if (!force && caches.locationAssociations.has(locationId)) {
             return;
         }
 
         const fromList = state.data.locations.find((entry) => entry.id === locationId);
-        if (fromList && Array.isArray(fromList.associations)) {
+        if (!force && fromList && Array.isArray(fromList.associations)) {
             caches.locationAssociations.set(locationId, fromList.associations);
             return;
         }
 
         if (inFlightEntityDetails.location.has(locationId)) {
             await inFlightEntityDetails.location.get(locationId);
-            return;
+            if (!force) {
+                return;
+            }
         }
         const request = (async () => {
             const location = await api.locations.get(locationId);
-            caches.locationAssociations.set(locationId, location.associations || []);
+            const associations = location.associations || [];
+            caches.locationAssociations.set(locationId, associations);
+            if (fromList) {
+                fromList.associations = associations;
+            }
         })();
         inFlightEntityDetails.location.set(locationId, request);
         try {
@@ -1330,8 +1350,8 @@ export function createAppController() {
         }
     }
 
-    async function loadLocationAssociations(locationId) {
-        await loadLocationDetail(locationId);
+    async function loadLocationAssociations(locationId, options) {
+        await loadLocationDetail(locationId, options);
     }
 
     async function bootstrapAuthenticated() {
@@ -1840,22 +1860,21 @@ export function createAppController() {
         createLocationForPerson: async (personId, payload) => withAction(async () => {
             const location = await api.locations.create(payload);
             await api.locations.associate(location.id, "person", personId);
-            // Insert created location into local list and preload its associations
             state.data.locations = (state.data.locations || []).concat([location]);
-            if (Array.isArray(location.associations)) {
-                caches.locationAssociations.set(location.id, location.associations);
-            }
+            await loadLocationAssociations(location.id, { force: true });
             await loadPersonCaches(personId);
             renderer.renderAll();
             showToast("Location added.");
         }),
         associateLocationToPerson: async (locationId, personId) => withAction(async () => {
             await api.locations.associate(locationId, "person", personId);
+            await loadLocationAssociations(locationId, { force: true });
             await loadPersonCaches(personId);
             showToast("Location assigned.");
         }),
         removeLocationFromPerson: async (locationId, personId) => withAction(async () => {
             await api.locations.removeAssociation(locationId, "person", personId);
+            await loadLocationAssociations(locationId, { force: true });
             await loadPersonCaches(personId);
             showToast("Location removed.");
         }),
@@ -1916,7 +1935,7 @@ export function createAppController() {
                         .filter((personId) => Number.isInteger(personId))
                         .map((personId) => loadPersonCaches(personId))
                 );
-            await refreshTopologyData();
+            await refreshTopologyData({ reloadRelationships: true });
             showToast("Relationship created.");
         }),
         updateRelationship: async (relationshipId, payload, personId1, personId2, shouldSwapDirection = false) => withAction(async () => {
@@ -1939,7 +1958,7 @@ export function createAppController() {
                     .filter((personId) => Number.isInteger(personId))
                     .map((personId) => loadPersonCaches(personId))
             );
-            await refreshTopologyData();
+            await refreshTopologyData({ reloadRelationships: true });
             showToast("Relationship updated.");
         }),
         deleteRelationship: async (relationshipId, personId) => withAction(async () => {
@@ -1947,7 +1966,7 @@ export function createAppController() {
                 if (state.selected.personId) {
                     await loadPersonCaches(state.selected.personId);
                 }
-            await refreshTopologyData();
+            await refreshTopologyData({ reloadRelationships: true });
             showToast("Relationship removed.");
         }),
         selectCircle: async (circleId) => withAction(async () => {
@@ -1964,20 +1983,20 @@ export function createAppController() {
             const location = await api.locations.create(payload);
             await api.locations.associate(location.id, "social_circle", circleId);
             state.data.locations = (state.data.locations || []).concat([location]);
-            if (Array.isArray(location.associations)) {
-                caches.locationAssociations.set(location.id, location.associations);
-            }
+            await loadLocationAssociations(location.id, { force: true });
             await loadCircleLocations(circleId);
             renderer.renderAll();
             showToast("Location added.");
         }),
         associateLocationToCircle: async (locationId, circleId) => withAction(async () => {
             await api.locations.associate(locationId, "social_circle", circleId);
+            await loadLocationAssociations(locationId, { force: true });
             await loadCircleLocations(circleId);
             showToast("Location assigned.");
         }),
         removeLocationFromCircle: async (locationId, circleId) => withAction(async () => {
             await api.locations.removeAssociation(locationId, "social_circle", circleId);
+            await loadLocationAssociations(locationId, { force: true });
             await loadCircleLocations(circleId);
             showToast("Location removed.");
         }),
@@ -2037,20 +2056,20 @@ export function createAppController() {
             const location = await api.locations.create(payload);
             await api.locations.associate(location.id, "brand", brandId);
             state.data.locations = (state.data.locations || []).concat([location]);
-            if (Array.isArray(location.associations)) {
-                caches.locationAssociations.set(location.id, location.associations);
-            }
+            await loadLocationAssociations(location.id, { force: true });
             await loadBrandLocations(brandId);
             renderer.renderAll();
             showToast("Location added.");
         }),
         associateLocationToBrand: async (locationId, brandId) => withAction(async () => {
             await api.locations.associate(locationId, "brand", brandId);
+            await loadLocationAssociations(locationId, { force: true });
             await loadBrandLocations(brandId);
             showToast("Location assigned.");
         }),
         removeLocationFromBrand: async (locationId, brandId) => withAction(async () => {
             await api.locations.removeAssociation(locationId, "brand", brandId);
+            await loadLocationAssociations(locationId, { force: true });
             await loadBrandLocations(brandId);
             showToast("Location removed.");
         }),
@@ -2116,20 +2135,20 @@ export function createAppController() {
             const location = await api.locations.create(payload);
             await api.locations.associate(location.id, "event", eventId);
             state.data.locations = (state.data.locations || []).concat([location]);
-            if (Array.isArray(location.associations)) {
-                caches.locationAssociations.set(location.id, location.associations);
-            }
+            await loadLocationAssociations(location.id, { force: true });
             await loadEventLocations(eventId);
             renderer.renderAll();
             showToast("Location added.");
         }),
         associateLocationToEvent: async (locationId, eventId) => withAction(async () => {
             await api.locations.associate(locationId, "event", eventId);
+            await loadLocationAssociations(locationId, { force: true });
             await loadEventLocations(eventId);
             showToast("Location assigned.");
         }),
         removeLocationFromEvent: async (locationId, eventId) => withAction(async () => {
             await api.locations.removeAssociation(locationId, "event", eventId);
+            await loadLocationAssociations(locationId, { force: true });
             await loadEventLocations(eventId);
             showToast("Location removed.");
         }),
