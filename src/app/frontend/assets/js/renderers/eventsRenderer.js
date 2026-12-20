@@ -2,6 +2,13 @@ import { createButtonNode, clearNodeChildren, createNode, createSelectNode, crea
 import { formatDateTime, toLocalDateTimeInputValue, toIsoDateTime } from "../ui.js";
 import { createCombobox } from "../combobox.js";
 import { createPersonAvatar } from "../avatar.js";
+import {
+    associationDateRangeLabel,
+    createAssociationDateEditor,
+    createAssociationDateFields,
+    isAssociationActive,
+    sortAssociationsByActivity,
+} from "../associationDates.js";
 
 export function createEventsRenderer({ state, caches, actions, common }) {
     const {
@@ -175,6 +182,7 @@ export function createEventsRenderer({ state, caches, actions, common }) {
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Location" }), locationInput] }));
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Type" }), typeInput] }));
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Optional label" }), labelInput] }));
+        form.appendChild(createAssociationDateFields());
         form.appendChild(createButtonNode("Add location", "primary-button", null, { type: "submit" }));
 
         form.addEventListener("submit", async (event) => {
@@ -213,6 +221,7 @@ export function createEventsRenderer({ state, caches, actions, common }) {
             placeholder: availableLocations.length ? "Search locations…" : "No available locations",
             disabled: !availableLocations.length,
         }));
+        form.appendChild(createAssociationDateFields());
         form.appendChild(createButtonNode("Assign", "primary-button", null, { type: "submit", disabled: !availableLocations.length }));
 
         form.addEventListener("submit", async (event) => {
@@ -221,7 +230,10 @@ export function createEventsRenderer({ state, caches, actions, common }) {
             if (!payload.location_id) {
                 return;
             }
-            await actions.associateLocationToEvent(Number(payload.location_id), eventId);
+            await actions.associateLocationToEvent(Number(payload.location_id), eventId, {
+                start_date: payload.start_date || null,
+                end_date: payload.end_date || null,
+            });
         });
 
         return form;
@@ -245,15 +257,27 @@ export function createEventsRenderer({ state, caches, actions, common }) {
         const list = createNode("div", { className: "list" });
         renderSimpleList(
             list,
-            locations,
+            sortAssociationsByActivity(locations),
             (location) => {
-                const subtitle = [location.location_type || "", location.location || ""].filter(Boolean).join(" · ");
+                const subtitle = [
+                    location.location_type || "",
+                    location.location || "",
+                    associationDateRangeLabel(location.start_date, location.end_date),
+                ].filter(Boolean).join(" · ");
                 const actionsNode = createNode("div", { className: "list-actions" });
                 actionsNode.addEventListener("click", (e) => e.stopPropagation());
+                const dateEditor = createAssociationDateEditor(location, (dateRange) => (
+                    actions.updateLocationAssociationDates(location.id, "event", event.id, dateRange)
+                ));
+                actionsNode.appendChild(dateEditor.editButton);
+                actionsNode.appendChild(dateEditor.form);
                 actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                     await actions.removeLocationFromEvent(location.id, event.id);
                 }));
                 const item = createListItem(displayLocationLabel(location), subtitle, actionsNode);
+                if (!isAssociationActive(location)) {
+                    item.classList.add("association-card--inactive");
+                }
                 item.classList.add("clickable");
                 item.addEventListener("click", async () => {
                     state.activeSection = "locations";

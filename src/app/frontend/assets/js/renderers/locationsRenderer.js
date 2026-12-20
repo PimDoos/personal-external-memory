@@ -1,5 +1,11 @@
 import { clearNodeChildren, createButtonNode, createFormDataObject, createNode, createSelectNode, withButtonLoading } from "../dom.js";
+import { createPersonAvatar } from "../avatar.js";
 import { formatDateTime } from "../ui.js";
+import {
+    associationDateRangeLabel,
+    createAssociationEditForm,
+    isAssociationActive,
+} from "../associationDates.js";
 import {
     addLocationRadiusLayer,
     createLocationMarkerIcon,
@@ -303,6 +309,7 @@ export function createLocationsRenderer({ state, caches, actions, common }) {
                 return person
                     ? {
                         section: "people",
+                        person,
                         title: `${person.first_name} ${person.last_name || ""}`.trim(),
                         subtitle: "Person",
                         open: async () => {
@@ -584,6 +591,11 @@ export function createLocationsRenderer({ state, caches, actions, common }) {
         const locationRadius = location.radius ?? 50;
         const associationsWithIndex = associations.map((association, index) => ({ association, index }));
         associationsWithIndex.sort((left, right) => {
+            const activityDelta = Number(isAssociationActive(right.association))
+                - Number(isAssociationActive(left.association));
+            if (activityDelta !== 0) {
+                return activityDelta;
+            }
             const leftEntity = resolveAssociatedEntity(left.association);
             const rightEntity = resolveAssociatedEntity(right.association);
             const leftIsEvent = left.association.entity_type === "event";
@@ -645,25 +657,112 @@ export function createLocationsRenderer({ state, caches, actions, common }) {
             ],
         });
 
-        const associationsList = createNode("div", { className: "list" });
-        renderSimpleList(
-            associationsList,
-            sortedAssociations,
-            (association) => {
-                const entity = resolveAssociatedEntity(association);
-                if (!entity) {
-                    return createListItem(`Unknown #${association.entity_id}`, association.entity_type);
-                }
+        const associationGroups = [
+            { entityType: "person", title: "Members", emptyText: "No members at this location." },
+            { entityType: "social_circle", title: "Circles", emptyText: "No circles at this location." },
+            { entityType: "event", title: "Events", emptyText: "No events at this location." },
+            { entityType: "brand", title: "Brands", emptyText: "No brands at this location." },
+        ].map((group) => ({
+            ...group,
+            associations: sortedAssociations.filter((association) => association.entity_type === group.entityType),
+        }));
+        const knownEntityTypes = new Set(associationGroups.map((group) => group.entityType));
+        const otherAssociations = sortedAssociations.filter((association) => !knownEntityTypes.has(association.entity_type));
+        if (otherAssociations.length) {
+            associationGroups.push({
+                title: "Other",
+                emptyText: "No other associations.",
+                associations: otherAssociations,
+            });
+        }
 
-                const item = entity.section === "events" && entity.event
-                    ? createEventCard(entity.event)
-                    : createListItem(entity.title, entity.subtitle);
-                bindEntityNavigation(item, entity.section, association.entity_id, entity.open);
-                return item;
-            },
-            "No associated entities."
-        );
-        associatedEntitiesPanel.appendChild(associationsList);
+        associationGroups.forEach((group) => {
+            const section = createNode("section", { className: "association-group" });
+            section.appendChild(createNode("div", {
+                className: "panel-heading",
+                children: [createNode("h4", { text: group.title })],
+            }));
+
+            const associationsList = createNode("div", { className: "list" });
+            renderSimpleList(
+                associationsList,
+                group.associations,
+                (association) => {
+                    const entity = resolveAssociatedEntity(association);
+                    if (!entity) {
+                        return createListItem(`Unknown #${association.entity_id}`, association.entity_type);
+                    }
+
+                    const actionsNode = createNode("div", { className: "list-actions" });
+                    actionsNode.addEventListener("click", (event) => event.stopPropagation());
+                    const identity = [];
+                    let leadingNode = null;
+                    if (association.entity_type === "person" && entity.person) {
+                        const faceId = caches.personImmichFaceLink.get(entity.person.id)?.identity?.id || null;
+                        leadingNode = createPersonAvatar(entity.title, faceId, actions.resolveImmichFaceImageUrl);
+                        identity.push(
+                            createPersonAvatar(entity.title, faceId, actions.resolveImmichFaceImageUrl),
+                            createNode("span", { text: entity.title }),
+                        );
+                    } else {
+                        identity.push(createNode("span", { text: entity.title }));
+                    }
+                    const editor = createAssociationEditForm(
+                        association,
+                        identity,
+                        (dateRange) => actions.updateLocationAssociationDates(
+                            location.id,
+                            association.entity_type,
+                            association.entity_id,
+                            dateRange,
+                        )
+                    );
+                    actionsNode.appendChild(editor.editButton);
+
+                    const isEvent = entity.section === "events" && entity.event;
+                    const associationDateRange = associationDateRangeLabel(association.start_date, association.end_date);
+                    const item = isEvent
+                        ? createEventCard(entity.event)
+                        : createListItem(
+                            entity.title,
+                            [
+                                ...(association.entity_type === "person" ? [] : [entity.subtitle]),
+                                associationDateRange,
+                            ]
+                                .filter(Boolean)
+                                .join(" · "),
+                            actionsNode,
+                            leadingNode,
+                        );
+                    if (isEvent) {
+                        const eventRow = item.querySelector(".list-item__row");
+                        const participantNode = eventRow?.querySelector(".dashboard-participants");
+                        const eventActions = createNode("div", { className: "event-association-actions" });
+                        if (participantNode) {
+                            eventActions.appendChild(participantNode);
+                        }
+                        eventActions.appendChild(actionsNode);
+                        eventRow?.appendChild(eventActions);
+                        const rangeLabel = associationDateRangeLabel(association.start_date, association.end_date);
+                        if (rangeLabel) {
+                            item.appendChild(createNode("p", {
+                                className: "muted association-card__date-range",
+                                text: rangeLabel,
+                            }));
+                        }
+                    }
+                    item.appendChild(editor.form);
+                    if (!isAssociationActive(association)) {
+                        item.classList.add("association-card--inactive");
+                    }
+                    bindEntityNavigation(item, entity.section, association.entity_id, entity.open);
+                    return item;
+                },
+                group.emptyText
+            );
+            section.appendChild(associationsList);
+            associatedEntitiesPanel.appendChild(section);
+        });
         container.appendChild(associatedEntitiesPanel);
         if (immichConfigured) {
             container.appendChild(buildImmichGallerySection(immichGalleryItems, async () => {

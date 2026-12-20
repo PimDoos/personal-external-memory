@@ -183,6 +183,7 @@ export const api = {
         update: (id, data) => request(`/api/social-circles/${id}`, { method: "PUT", ...jsonBody(data) }),
         remove: (id) => request(`/api/social-circles/${id}`, { method: "DELETE" }),
         addMember: (data) => request("/api/associations/circle-members", { method: "POST", ...jsonBody(data) }),
+        updateMemberDates: (circleId, personId, data) => request(`/api/associations/circle-members/${circleId}/${personId}/dates`, { method: "PUT", ...jsonBody(data) }),
         removeMember: (circleId, personId) => request(`/api/associations/circle-members/${circleId}/${personId}`, { method: "DELETE" }),
         associateEvent: (data) => request("/api/associations/circle-events", { method: "POST", ...jsonBody(data) }),
         removeEvent: (circleId, eventId) => request(`/api/associations/circle-events/${circleId}/${eventId}`, { method: "DELETE" }),
@@ -195,6 +196,7 @@ export const api = {
         remove: (id) => request(`/api/brands/${id}`, { method: "DELETE" }),
         addMember: (data) => request("/api/associations/brand-members", { method: "POST", ...jsonBody(data) }),
         updateMemberType: (brandId, personId, type) => request(`/api/associations/brand-members/${brandId}/${personId}/type?type=${encodeURIComponent(type)}`, { method: "PUT" }),
+        updateMemberDates: (brandId, personId, data) => request(`/api/associations/brand-members/${brandId}/${personId}/dates`, { method: "PUT", ...jsonBody(data) }),
         removeMember: (brandId, personId) => request(`/api/associations/brand-members/${brandId}/${personId}`, { method: "DELETE" }),
     },
     events: {
@@ -214,7 +216,8 @@ export const api = {
         create: (data) => request("/api/locations", { method: "POST", ...jsonBody(data) }),
         update: (id, data) => request(`/api/locations/${id}`, { method: "PUT", ...jsonBody(data) }),
         remove: (id) => request(`/api/locations/${id}`, { method: "DELETE" }),
-        associate: (locationId, entityType, entityId) => request(`/api/locations/${locationId}/associate/${entityType}/${entityId}`, { method: "POST" }),
+        associate: (locationId, entityType, entityId, data) => request(`/api/locations/${locationId}/associate/${entityType}/${entityId}`, { method: "POST", ...(data ? jsonBody(data) : {}) }),
+        updateAssociationDates: (locationId, entityType, entityId, data) => request(`/api/locations/${locationId}/associate/${entityType}/${entityId}`, { method: "PUT", ...jsonBody(data) }),
         removeAssociation: (locationId, entityType, entityId) => request(`/api/locations/${locationId}/associate/${entityType}/${entityId}`, { method: "DELETE" }),
     },
     types: {

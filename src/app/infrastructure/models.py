@@ -229,6 +229,8 @@ class CircleMember(Base):
 
     social_circle_id = Column(Integer, ForeignKey("social_circles.id"), primary_key=True)
     person_id = Column(Integer, ForeignKey("people.id"), primary_key=True)
+    start_date = Column(Date, nullable=True)
+    end_date = Column(Date, nullable=True)
 
 
 # ===== Brand =====
@@ -266,6 +268,8 @@ class BrandAssociation(Base):
     brand_id = Column(Integer, ForeignKey("brands.id"), primary_key=True)
     person_id = Column(Integer, ForeignKey("people.id"), primary_key=True)
     type = Column(String(100), nullable=True)  # employee, owner, customer, etc.
+    start_date = Column(Date, nullable=True)
+    end_date = Column(Date, nullable=True)
 
 
 # ===== BrandContact =====
@@ -373,6 +377,8 @@ class LocationAssociation(Base):
     location_id = Column(Integer, ForeignKey("locations.id"), nullable=False, index=True)
     entity_type = Column(String(50), nullable=False)  # person, brand, social_circle, event
     entity_id = Column(Integer, nullable=False, index=True)
+    start_date = Column(Date, nullable=True)
+    end_date = Column(Date, nullable=True)
 
 
 # ===== ExternalIdentity =====

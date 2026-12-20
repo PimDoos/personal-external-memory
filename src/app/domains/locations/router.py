@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.locations.schemas import (
     LocationCreateRequest,
+    LocationAssociationDateRangeRequest,
+    LocationAssociationResponse,
     LocationDetailResponse,
     LocationResponse,
     LocationUpdateRequest,
@@ -139,13 +141,47 @@ async def associate_location(
     entity_type: str,
     entity_id: int,
     current_user: CurrentUser,
+    request: LocationAssociationDateRangeRequest | None = None,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Associate a location with an entity."""
     service = LocationService(db)
-    await service.associate_with_entity(location_id, entity_type, entity_id, current_user.id)
+    await service.associate_with_entity(
+        location_id,
+        entity_type,
+        entity_id,
+        current_user.id,
+        request.start_date if request else None,
+        request.end_date if request else None,
+    )
     await db.commit()
     return {"message": "Location associated successfully"}
+
+
+@router.put(
+    "/{location_id}/associate/{entity_type}/{entity_id}",
+    response_model=LocationAssociationResponse,
+)
+async def update_location_association_dates(
+    location_id: int,
+    entity_type: str,
+    entity_id: int,
+    request: LocationAssociationDateRangeRequest,
+    current_user: CurrentUser,
+    db: AsyncSession = Depends(get_db),
+) -> LocationAssociationResponse:
+    """Update a location association's date range."""
+    service = LocationService(db)
+    association = await service.update_association_dates(
+        location_id,
+        entity_type,
+        entity_id,
+        current_user.id,
+        request.start_date,
+        request.end_date,
+    )
+    await db.commit()
+    return association
 
 
 @router.delete("/{location_id}/associate/{entity_type}/{entity_id}")

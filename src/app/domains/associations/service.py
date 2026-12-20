@@ -1,5 +1,7 @@
 """Associations domain - business logic for managing associations."""
 
+from datetime import date
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +15,7 @@ from app.infrastructure.models import (
     Brand,
     Person,
 )
-from app.infrastructure.exceptions import NotFoundError, ConflictError
+from app.infrastructure.exceptions import NotFoundError, ConflictError, ValidationError
 
 
 class CircleMemberService:
@@ -24,7 +26,12 @@ class CircleMemberService:
         self.session = session
 
     async def add_member_to_circle(
-        self, social_circle_id: int, person_id: int, user_id: int
+        self,
+        social_circle_id: int,
+        person_id: int,
+        user_id: int,
+        start_date: date | None = None,
+        end_date: date | None = None,
     ) -> CircleMember:
         """Add a person to a social circle."""
         # Verify circle ownership
@@ -52,9 +59,49 @@ class CircleMemberService:
         if result.scalar_one_or_none():
             raise ConflictError("Person is already a member of this circle")
 
-        # Add member
-        member = CircleMember(social_circle_id=social_circle_id, person_id=person_id)
+        self._validate_date_range(start_date, end_date)
+        member = CircleMember(
+            social_circle_id=social_circle_id,
+            person_id=person_id,
+            start_date=start_date,
+            end_date=end_date,
+        )
         self.session.add(member)
+        await self.session.flush()
+        return member
+
+    @staticmethod
+    def _validate_date_range(
+        start_date: date | None, end_date: date | None
+    ) -> None:
+        if start_date and end_date and end_date < start_date:
+            raise ValidationError("End date cannot be before start date")
+
+    async def update_member_dates(
+        self,
+        social_circle_id: int,
+        person_id: int,
+        user_id: int,
+        start_date: date | None,
+        end_date: date | None,
+    ) -> CircleMember:
+        stmt = select(SocialCircle).where(
+            (SocialCircle.id == social_circle_id) & (SocialCircle.user_id == user_id)
+        )
+        if not (await self.session.execute(stmt)).scalar_one_or_none():
+            raise NotFoundError("Social circle not found")
+
+        stmt = select(CircleMember).where(
+            (CircleMember.social_circle_id == social_circle_id)
+            & (CircleMember.person_id == person_id)
+        )
+        member = (await self.session.execute(stmt)).scalar_one_or_none()
+        if not member:
+            raise NotFoundError("Person is not a member of this circle")
+
+        self._validate_date_range(start_date, end_date)
+        member.start_date = start_date
+        member.end_date = end_date
         await self.session.flush()
         return member
 
@@ -251,7 +298,13 @@ class BrandAssociationService:
         self.session = session
 
     async def add_member_to_brand(
-        self, brand_id: int, person_id: int, user_id: int, type: str | None = None
+        self,
+        brand_id: int,
+        person_id: int,
+        user_id: int,
+        type: str | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
     ) -> BrandAssociation:
         """Add a person to a brand."""
         # Verify brand ownership
@@ -280,8 +333,48 @@ class BrandAssociationService:
             raise ConflictError("Person is already associated with this brand")
 
         # Add association
-        association = BrandAssociation(brand_id=brand_id, person_id=person_id, type=type)
+        self._validate_date_range(start_date, end_date)
+        association = BrandAssociation(
+            brand_id=brand_id,
+            person_id=person_id,
+            type=type,
+            start_date=start_date,
+            end_date=end_date,
+        )
         self.session.add(association)
+        await self.session.flush()
+        return association
+
+    @staticmethod
+    def _validate_date_range(
+        start_date: date | None, end_date: date | None
+    ) -> None:
+        if start_date and end_date and end_date < start_date:
+            raise ValidationError("End date cannot be before start date")
+
+    async def update_member_dates(
+        self,
+        brand_id: int,
+        person_id: int,
+        user_id: int,
+        start_date: date | None,
+        end_date: date | None,
+    ) -> BrandAssociation:
+        stmt = select(Brand).where((Brand.id == brand_id) & (Brand.user_id == user_id))
+        if not (await self.session.execute(stmt)).scalar_one_or_none():
+            raise NotFoundError("Brand not found")
+
+        stmt = select(BrandAssociation).where(
+            (BrandAssociation.brand_id == brand_id)
+            & (BrandAssociation.person_id == person_id)
+        )
+        association = (await self.session.execute(stmt)).scalar_one_or_none()
+        if not association:
+            raise NotFoundError("Person is not associated with this brand")
+
+        self._validate_date_range(start_date, end_date)
+        association.start_date = start_date
+        association.end_date = end_date
         await self.session.flush()
         return association
 

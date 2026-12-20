@@ -210,7 +210,6 @@ select {
     border: 1px solid var(--line);
     border-radius: var(--radius);
     box-shadow: var(--shadow);
-    backdrop-filter: blur(14px);
     padding: 20px;
 }
 
@@ -449,10 +448,10 @@ select {
 .ghost-button,
 .primary-button,
 .danger-button,
-.secondary-button {
+ .secondary-button {
     border: 0;
     cursor: pointer;
-    transition: transform 120ms ease, background 180ms ease, color 180ms ease;
+    /* transition: transform 120ms ease, background 180ms ease, color 180ms ease; */
 }
 
 .tab-button,
@@ -1083,7 +1082,7 @@ select {
 
 .map-unmapped-panel__chevron {
     color: var(--ink-soft);
-    transition: transform 140ms ease;
+    /* transition: transform 140ms ease; */
 }
 
 .map-unmapped-panel[open] .map-unmapped-panel__chevron {
@@ -1370,7 +1369,7 @@ select {
     opacity: 0;
     pointer-events: none;
     transform: translate(-50%, -50%);
-    transition: opacity 120ms ease;
+    /* transition: opacity 120ms ease; */
 }
 
 .topology-filter-chip--person:hover .topology-filter-chip__remove,
@@ -1464,6 +1463,65 @@ select {
     gap: 12px;
 }
 
+.person-overview {
+    display: grid;
+    gap: 16px;
+}
+
+.person-overview__header {
+    align-items: flex-start;
+}
+
+.person-overview__header h3 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.person-overview__actions {
+    justify-content: flex-end;
+}
+
+.person-overview__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+    align-items: start;
+    gap: 20px;
+}
+
+.person-overview__details,
+.person-overview__avatar-column {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+}
+
+.person-detail-avatar-frame {
+    justify-self: end;
+    width: min(100%, 320px);
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 50%;
+}
+
+.person-detail-avatar__image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 2px solid #15201e;
+    border-radius: 50%;
+    background: #2a3a36;
+    color: #ffffff;
+    font-size: clamp(3rem, 8vw, 5rem);
+    font-weight: 700;
+    object-fit: cover;
+}
+
+span.person-detail-avatar__image {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
 .event-form--detail {
     display: grid;
     grid-template-columns: 1fr;
@@ -1551,10 +1609,141 @@ textarea {
     border-color: var(--list-item-hover-border);
 }
 
-.person-card--deceased {
+.person-card--deceased,
+.association-card--inactive {
     border-style: dashed;
     opacity: 0.76;
     background: color-mix(in srgb, var(--list-item-bg) 78%, #7f8a90 22%);
+}
+
+.association-date-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+}
+
+.relationship-edit-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+}
+
+.association-edit-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+}
+
+.relationship-card--editing > .list-item__row,
+.association-card--editing > .list-item__row {
+    display: none;
+}
+
+.association-card--editing > .association-card__date-range {
+    display: none;
+}
+
+.association-group {
+    display: grid;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.association-group .panel-heading h4 {
+    margin: 0;
+}
+
+.relationship-edit-form__identity {
+    display: flex;
+    flex: 2 1 max-content;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.relationship-edit-form__identity .list-avatar {
+    flex: 0 0 36px;
+}
+
+.relationship-edit-form__identity select {
+    flex: 1 1 max-content;
+    width: auto;
+    min-width: 0;
+}
+
+.relationship-edit-form__counterpart {
+    min-width: 0;
+}
+
+.relationship-edit-form > input {
+    flex: 2 1 max-content;
+    min-width: 0;
+}
+
+.relationship-edit-form__actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
+}
+
+.association-edit-form__identity {
+    display: flex;
+    flex: 2 1 max-content;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.association-edit-form__identity .list-avatar {
+    flex: 0 0 36px;
+}
+
+.association-edit-form__identity select {
+    flex: 1 1 max-content;
+    width: auto;
+    min-width: 0;
+}
+
+.association-edit-form__actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
+}
+
+.association-date-fields label {
+    display: grid;
+    flex: 1 1 max-content;
+    gap: 4px;
+    min-width: 0;
+}
+
+.relationship-edit-form > .association-date-fields,
+.association-edit-form > .association-date-fields {
+    flex: 2 1 max-content;
+    min-width: 0;
+}
+
+.association-date-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: end;
+    gap: 8px;
+    width: 100%;
+}
+
+.association-date-form .association-date-fields {
+    grid-column: 1 / -1;
 }
 
 .list-item__row {
@@ -1692,6 +1881,15 @@ img.dashboard-avatar {
     align-items: center;
     justify-content: flex-end;
     min-width: 0;
+}
+
+.event-association-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+    margin-inline-start: auto;
 }
 
 .dashboard-avatar {
@@ -1863,6 +2061,22 @@ img.dashboard-avatar {
 
     .panel {
         padding: 16px;
+    }
+
+    .person-overview__header {
+        flex-direction: column;
+    }
+
+    .person-overview__actions {
+        justify-content: flex-start;
+    }
+
+    .person-overview__body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .person-detail-avatar-frame {
+        justify-self: center;
     }
 
     .topbar h1 {

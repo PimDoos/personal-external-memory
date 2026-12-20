@@ -1,6 +1,14 @@
 import { createButtonNode, clearNodeChildren, createNode, createSelectNode, createFormDataObject, withButtonLoading, wrapCollapsible } from "../dom.js";
 import { createCombobox } from "../combobox.js";
 import { createPersonAvatar } from "../avatar.js";
+import {
+    associationDateRangeLabel,
+    createAssociationEditForm,
+    createAssociationDateEditor,
+    createAssociationDateFields,
+    isAssociationActive,
+    sortAssociationsByActivity,
+} from "../associationDates.js";
 
 export function createCirclesRenderer({ state, caches, actions, common }) {
     const {
@@ -131,6 +139,7 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Location" }), locationInput] }));
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Type" }), typeInput] }));
         form.appendChild(createNode("label", { children: [createNode("span", { text: "Optional label" }), labelInput] }));
+        form.appendChild(createAssociationDateFields());
         form.appendChild(createButtonNode("Add location", "primary-button", null, { type: "submit" }));
 
         form.addEventListener("submit", async (event) => {
@@ -169,6 +178,7 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
             placeholder: availableLocations.length ? "Search locations…" : "No available locations",
             disabled: !availableLocations.length,
         }));
+        form.appendChild(createAssociationDateFields());
         form.appendChild(createButtonNode("Assign", "primary-button", null, { type: "submit", disabled: !availableLocations.length }));
 
         form.addEventListener("submit", async (event) => {
@@ -177,7 +187,10 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
             if (!payload.location_id) {
                 return;
             }
-            await actions.associateLocationToCircle(Number(payload.location_id), circleId);
+            await actions.associateLocationToCircle(Number(payload.location_id), circleId, {
+                start_date: payload.start_date || null,
+                end_date: payload.end_date || null,
+            });
         });
 
         return form;
@@ -201,15 +214,27 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
         const list = createNode("div", { className: "list" });
         renderSimpleList(
             list,
-            locations,
+            sortAssociationsByActivity(locations),
             (location) => {
-                const subtitle = [location.location_type || "", location.location || ""].filter(Boolean).join(" · ");
+                const subtitle = [
+                    location.location_type || "",
+                    location.location || "",
+                    associationDateRangeLabel(location.start_date, location.end_date),
+                ].filter(Boolean).join(" · ");
                 const actionsNode = createNode("div", { className: "list-actions" });
                 actionsNode.addEventListener("click", (e) => e.stopPropagation());
+                const dateEditor = createAssociationDateEditor(location, (dateRange) => (
+                    actions.updateLocationAssociationDates(location.id, "social_circle", circle.id, dateRange)
+                ));
+                actionsNode.appendChild(dateEditor.editButton);
+                actionsNode.appendChild(dateEditor.form);
                 actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                     await actions.removeLocationFromCircle(location.id, circle.id);
                 }));
                 const item = createListItem(displayLocationLabel(location), subtitle, actionsNode);
+                if (!isAssociationActive(location)) {
+                    item.classList.add("association-card--inactive");
+                }
                 item.classList.add("clickable");
                 item.addEventListener("click", async () => {
                     state.activeSection = "locations";
@@ -267,7 +292,18 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
         container.className = "detail-grid";
 
         const memberIds = caches.circleMembers.get(circle.id) || [];
-        const members = state.data.people.filter((person) => memberIds.includes(person.id));
+        const memberships = circle.members || [];
+        const membershipByPersonId = new Map(
+            memberships.map((membership) => [membership.person_id, membership])
+        );
+        const members = sortAssociationsByActivity(
+            state.data.people
+                .filter((person) => memberIds.includes(person.id))
+                .map((person) => {
+                    const membership = membershipByPersonId.get(person.id) || {};
+                    return { ...person, membership, ...membership };
+                })
+        );
         const availablePeople = state.data.people
             .filter((person) => !memberIds.includes(person.id))
             .sort(comparePeopleByFirstName);
@@ -313,6 +349,7 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
         });
 
         form.appendChild(selectNode);
+        form.appendChild(createAssociationDateFields());
         form.appendChild(createButtonNode("Add member", "primary-button", null, {
             type: "submit",
             disabled: !availablePeople.length,
@@ -324,7 +361,10 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
             if (!values.person_id) {
                 return;
             }
-            await actions.addCircleMember(circle.id, Number(values.person_id));
+            await actions.addCircleMember(circle.id, Number(values.person_id), {
+                start_date: values.start_date || null,
+                end_date: values.end_date || null,
+            });
         });
 
         const { wrapper: formWrapper, trigger: formTrigger } = wrapCollapsible("+ Add", form);
@@ -337,13 +377,31 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
             members,
             (member) => {
                 const actionsNode = createNode("div", { className: "list-actions" });
-                actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
-                    await actions.removeCircleMember(circle.id, member.id);
-                }));
+                actionsNode.addEventListener("click", (event) => event.stopPropagation());
                 const memberName = `${member.first_name} ${member.last_name || ""}`.trim();
                 const faceId = caches.personImmichFaceLink.get(member.id)?.identity?.id || null;
                 const avatar = createPersonAvatar(memberName, faceId, actions.resolveImmichFaceImageUrl);
-                const item = createListItem(memberName, "", actionsNode, avatar);
+                const editor = createAssociationEditForm(
+                    member.membership,
+                    [
+                        createPersonAvatar(memberName, faceId, actions.resolveImmichFaceImageUrl),
+                        createNode("span", { text: memberName }),
+                    ],
+                    (dateRange) => actions.updateCircleMemberDates(circle.id, member.id, dateRange)
+                );
+                actionsNode.appendChild(editor.editButton);
+                actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
+                    await actions.removeCircleMember(circle.id, member.id);
+                }));
+                const rangeLabel = associationDateRangeLabel(
+                    member.membership.start_date,
+                    member.membership.end_date,
+                );
+                const item = createListItem(memberName, rangeLabel, actionsNode, avatar);
+                item.appendChild(editor.form);
+                if (!isAssociationActive(member.membership)) {
+                    item.classList.add("association-card--inactive");
+                }
                 bindEntityNavigation(item, "people", member.id, async () => {
                     await actions.openPersonFromContext(member.id);
                 });
