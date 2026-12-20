@@ -1313,13 +1313,9 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                 const rangeLabel = associationDateRangeLabel(membership.start_date, membership.end_date);
                 const actionsNode = createNode("div", { className: "list-actions" });
                 actionsNode.addEventListener("click", (event) => event.stopPropagation());
-                const faceId = caches.personImmichFaceLink.get(person.id)?.identity?.id || null;
                 const editor = createAssociationEditForm(
                     membership,
-                    [
-                        createPersonAvatar(`${person.first_name} ${person.last_name || ""}`.trim(), faceId, actions.resolveImmichFaceImageUrl),
-                        createNode("span", { text: `of ${circle.name}` }),
-                    ],
+                    [createNode("span", { text: circle.name })],
                     (dateRange) => actions.updateCircleMemberDates(circle.id, person.id, dateRange)
                 );
                 actionsNode.appendChild(editor.editButton);
@@ -1437,14 +1433,11 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                     const typeOptions = [{ value: "", label: "(no type)" }]
                         .concat((state.data.typeLists.brandMembershipTypes || []).map((entry) => ({ value: entry.name, label: entry.name })));
                     const typeSelect = createSelectNode(typeOptions, currentType, { name: "type" });
-                    const personName = `${person.first_name} ${person.last_name || ""}`.trim();
-                    const faceId = caches.personImmichFaceLink.get(person.id)?.identity?.id || null;
                     editor = createAssociationEditForm(
                         membership,
                         [
-                            createPersonAvatar(personName, faceId, actions.resolveImmichFaceImageUrl),
+                            createNode("span", { text: brand.name }),
                             typeSelect,
-                            createNode("span", { text: `of ${brand.name}` }),
                         ],
                         async (values) => {
                             await actions.changeBrandMemberType(brand.id, person.id, values.type || null);

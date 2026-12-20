@@ -101,8 +101,8 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
                     member,
                     [
                         editAvatar,
+                        createNode("span", { text: personName }),
                         typeSelect,
-                        createNode("span", { text: `of ${personName}` }),
                     ],
                     async (values) => {
                         await actions.changeBrandMemberType(brand.id, personId, values.type || null);

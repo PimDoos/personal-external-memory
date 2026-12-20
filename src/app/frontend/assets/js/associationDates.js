@@ -71,7 +71,7 @@ export function createAssociationDateEditor(association, onSave) {
     const endInput = fields.querySelector("[name='end_date']");
     const initialStart = startInput.value;
     const initialEnd = endInput.value;
-    const editButton = createButtonNode("Edit dates", "secondary-button", () => {
+    const editButton = createButtonNode("Edit", "secondary-button", () => {
         form.classList.remove("hidden");
         editButton.classList.add("hidden");
     });
