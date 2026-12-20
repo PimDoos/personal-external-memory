@@ -3,6 +3,7 @@ import { createCombobox } from "../combobox.js";
 import { createPersonAvatar } from "../avatar.js";
 import {
     associationDateRangeLabel,
+    createAssociationEditForm,
     createAssociationDateEditor,
     createAssociationDateFields,
     isAssociationActive,
@@ -87,6 +88,7 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
                 const personName = `${person.first_name} ${person.last_name || ""}`.trim();
                 const faceId = caches.personImmichFaceLink.get(personId)?.identity?.id || null;
                 const avatar = createPersonAvatar(personName, faceId, actions.resolveImmichFaceImageUrl);
+                const editAvatar = createPersonAvatar(personName, faceId, actions.resolveImmichFaceImageUrl);
                 const actionsNode = createNode("div", { className: "list-actions" });
                 actionsNode.addEventListener("mousedown", (event) => event.stopPropagation());
                 actionsNode.addEventListener("click", (event) => event.stopPropagation());
@@ -95,38 +97,23 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
                     .concat((state.data.typeLists.brandMembershipTypes || [])
                         .map((entry) => ({ value: entry.name, label: entry.name })));
                 const typeSelect = createSelectNode(memberTypeOptions, member.type || "", { name: "type" });
-                typeSelect.style.display = "none";
+                const editor = createAssociationEditForm(
+                    member,
+                    [
+                        editAvatar,
+                        typeSelect,
+                        createNode("span", { text: `of ${personName}` }),
+                    ],
+                    async (values) => {
+                        await actions.changeBrandMemberType(brand.id, personId, values.type || null);
+                        await actions.updateBrandMemberDates(brand.id, personId, values);
+                    },
+                    () => {
+                        typeSelect.value = member.type || "";
+                    }
+                );
 
-                const saveButton = createButtonNode("Save", "secondary-button", async () => {
-                    await actions.changeBrandMemberType(brand.id, personId, typeSelect.value || null);
-                });
-                saveButton.style.display = "none";
-
-                const cancelButton = createButtonNode("Cancel", "secondary-button", () => {
-                    typeSelect.value = member.type || "";
-                    typeSelect.style.display = "none";
-                    saveButton.style.display = "none";
-                    cancelButton.style.display = "none";
-                    editButton.style.display = "";
-                });
-                cancelButton.style.display = "none";
-
-                const editButton = createButtonNode("Edit", "secondary-button", () => {
-                    typeSelect.style.display = "";
-                    saveButton.style.display = "";
-                    cancelButton.style.display = "";
-                    editButton.style.display = "none";
-                });
-
-                actionsNode.appendChild(editButton);
-                actionsNode.appendChild(typeSelect);
-                actionsNode.appendChild(saveButton);
-                actionsNode.appendChild(cancelButton);
-                const dateEditor = createAssociationDateEditor(member, (dateRange) => (
-                    actions.updateBrandMemberDates(brand.id, personId, dateRange)
-                ));
-                actionsNode.appendChild(dateEditor.editButton);
-                actionsNode.appendChild(dateEditor.form);
+                actionsNode.appendChild(editor.editButton);
                 actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                     await actions.removeBrandMember(brand.id, personId);
                 }));
@@ -137,6 +124,7 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
                     actionsNode,
                     avatar
                 );
+                item.appendChild(editor.form);
                 if (!isAssociationActive(member)) {
                     item.classList.add("association-card--inactive");
                 }

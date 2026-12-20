@@ -2,7 +2,7 @@ import { createButtonNode, clearNodeChildren, createNode, createEmptyStateNode, 
 import { calculateAge, calculateAgeAtDate, formatDate } from "../ui.js";
 import {
     associationDateRangeLabel,
-    createAssociationDateEditor,
+    createAssociationEditForm,
     createAssociationDateFields,
     isAssociationActive,
     sortAssociationsByActivity,
@@ -216,7 +216,7 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         return section;
     }
 
-    function buildImmichFaceLinkSection(person, faces, linkedFace, onLink, onUnlink) {
+    function buildImmichFaceLinkSection(person, faces, linkedFace, onLink, onUnlink, immichConfigured) {
         const normalizeComparableName = (value) => String(value || "")
             .normalize("NFD")
             .replace(/[\u0300-\u036f]/g, "")
@@ -354,6 +354,11 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                 ],
             }));
             section.appendChild(row);
+        } else if (!immichConfigured) {
+            section.appendChild(createNode("p", {
+                className: "muted",
+                text: "Configure Immich in Settings to link a face.",
+            }));
         } else {
             section.appendChild(createNode("p", {
                 className: "muted",
@@ -704,8 +709,8 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         return form;
     }
 
-    function buildEditRelationshipForm(relationship, personId) {
-        const form = createNode("form", { className: "inline-form" });
+    function buildEditRelationshipForm(relationship, personId, counterpartName, avatar, cancelButton) {
+        const form = createNode("form", { className: "relationship-edit-form" });
         const relationshipTypes = state.data.typeLists.relationshipTypes || [];
         const resolvedTypeEntry = findRelationshipTypeForRelationship(relationship) || relationship.type_entry || null;
         const selectedRelationshipTypeId = resolvedTypeEntry?.id || relationship.relationship_type_id || "";
@@ -757,11 +762,27 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                 placeholder: "Optional note",
             },
         });
-        form.appendChild(relationInput);
-        form.appendChild(perspectiveSelect);
-        form.appendChild(createAssociationDateFields(relationship.start_date, relationship.end_date));
+        const identity = createNode("div", {
+            className: "relationship-edit-form__identity",
+            children: [
+                avatar,
+                relationInput,
+                perspectiveSelect,
+                createNode("span", { className: "relationship-edit-form__counterpart", text: `of ${counterpartName}` }),
+            ],
+        });
+        const dateFields = createAssociationDateFields(relationship.start_date, relationship.end_date);
+        const actionButtons = createNode("div", {
+            className: "relationship-edit-form__actions",
+            children: [
+                createButtonNode("Save", "primary-button", null, { type: "submit" }),
+                cancelButton,
+            ],
+        });
+        form.appendChild(identity);
+        form.appendChild(dateFields);
         form.appendChild(notesInput);
-        form.appendChild(createButtonNode("Save", "primary-button", null, { type: "submit" }));
+        form.appendChild(actionButtons);
 
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
@@ -809,10 +830,26 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
             value: person.date_of_death ? String(person.date_of_death).slice(0, 10) : "",
             attrs: { name: "date_of_death", type: "date" },
         });
+        const birthdayLabel = createNode("span");
+        const dateOfDeathLabel = createNode("span");
         const notesInput = createNode("textarea", {
             value: person.notes || "",
             attrs: { name: "notes", rows: "3" },
         });
+
+        function updateAgeLabels() {
+            const age = deathDateInput.value
+                ? calculateAgeAtDate(birthDateInput.value, deathDateInput.value)
+                : calculateAge(birthDateInput.value);
+            const yearsSinceDeath = deathDateInput.value
+                ? calculateAge(deathDateInput.value)
+                : null;
+            birthdayLabel.textContent = `Birthday${age === null ? "" : ` - ${age} years old`}`;
+            dateOfDeathLabel.textContent = `Date of death${yearsSinceDeath === null ? "" : ` - ${yearsSinceDeath} years ago`}`;
+        }
+        birthDateInput.addEventListener("change", updateAgeLabels);
+        deathDateInput.addEventListener("change", updateAgeLabels);
+        updateAgeLabels();
 
         form.appendChild(createNode("label", {
             className: "person-form__pair-item",
@@ -824,11 +861,11 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         }));
         form.appendChild(createNode("label", {
             className: "person-form__pair-item",
-            children: [createNode("span", { text: "Birthday" }), birthDateInput],
+            children: [birthdayLabel, birthDateInput],
         }));
         form.appendChild(createNode("label", {
             className: "person-form__pair-item",
-            children: [createNode("span", { text: "Date of death" }), deathDateInput],
+            children: [dateOfDeathLabel, deathDateInput],
         }));
         form.appendChild(createNode("label", {
             className: "person-form__notes",
@@ -906,35 +943,63 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
 
         const personEditForm = buildPersonEditForm(person);
         personEditForm.classList.add("person-form", "person-form--detail");
+        const personName = `${person.first_name} ${person.last_name || ""}`.trim();
         const savePersonButton = createButtonNode("Save", "primary-button", null, {
             type: "submit",
             attrs: { form: personEditForm.id },
         });
+        const deletePersonButton = createButtonNode("Delete", "danger-button", async () => {
+            await actions.deletePerson(person.id);
+        });
+
+        const linkedFaceId = linkedImmichFace?.identity?.id || null;
+        const avatarFrame = createNode("div", {
+            className: "person-detail-avatar-frame",
+            children: [
+                createPersonAvatar(personName, linkedFaceId, actions.resolveImmichFaceImageUrl, "person-detail-avatar__image"),
+            ],
+        });
+        const faceLinkSection = buildImmichFaceLinkSection(
+            person,
+            immichFaces,
+            linkedImmichFace,
+            async (externalIdentityId) => {
+                await actions.linkImmichFaceToPerson(person.id, externalIdentityId);
+            },
+            async () => {
+                await actions.unlinkImmichFaceFromPerson(person.id);
+            },
+            immichConfigured
+        );
 
         const overview = createNode("article", {
-            className: `subpanel${person.date_of_death ? " person-card--deceased" : ""}`,
+            className: `subpanel person-overview${person.date_of_death ? " person-card--deceased" : ""}`,
             children: [
                 createNode("div", {
-                    className: "panel-heading",
+                    className: "panel-heading person-overview__header",
                     children: [
-                        createNode("h3", { text: "Person Details" }),
+                        createNode("h3", { text: personName }),
                         createNode("div", {
-                            className: "list-actions",
-                            children: [
-                                savePersonButton,
-                                createButtonNode("Delete", "danger-button", async () => {
-                                    await actions.deletePerson(person.id);
-                                }),
-                            ],
+                            className: "list-actions person-overview__actions",
+                            children: [savePersonButton, deletePersonButton],
                         }),
                     ],
                 }),
-                personEditForm,
-                createNode("p", {
-                    className: "muted",
-                    text: person.date_of_death
-                        ? `Deceased${person.date_of_death ? ` on ${formatDate(person.date_of_death)}` : ""}${calculateAgeAtDate(person.birth_date, person.date_of_death) !== null ? ` · age ${calculateAgeAtDate(person.birth_date, person.date_of_death)}` : ""}`
-                        : `Age: ${calculateAge(person.birth_date) ?? "Unknown"}`,
+                createNode("div", {
+                    className: "person-overview__body",
+                    children: [
+                        createNode("div", {
+                            className: "person-overview__details",
+                            children: [personEditForm],
+                        }),
+                        createNode("div", {
+                            className: "person-overview__avatar-column",
+                            children: [
+                                avatarFrame,
+                                faceLinkSection,
+                            ],
+                        }),
+                    ],
                 }),
             ],
         });
@@ -950,17 +1015,6 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                     buildImmichGallerySection(immichGalleryItems, async () => {
                         await actions.refreshImmichPersonGallery(person.id);
                     }),
-                    buildImmichFaceLinkSection(
-                        person,
-                        immichFaces,
-                        linkedImmichFace,
-                        async (externalIdentityId) => {
-                            await actions.linkImmichFaceToPerson(person.id, externalIdentityId);
-                        },
-                        async () => {
-                            await actions.unlinkImmichFaceFromPerson(person.id);
-                        }
-                    ),
                 ],
             });
             container.appendChild(photosSection);
@@ -1071,15 +1125,17 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                 ].filter(Boolean);
                 const actionsNode = createNode("div", { className: "list-actions" });
                 actionsNode.addEventListener("click", (e) => e.stopPropagation());
-                const dateEditor = createAssociationDateEditor(location, (dateRange) => (
-                    actions.updateLocationAssociationDates(location.id, "person", person.id, dateRange)
-                ));
-                actionsNode.appendChild(dateEditor.editButton);
-                actionsNode.appendChild(dateEditor.form);
+                const editor = createAssociationEditForm(
+                    location,
+                    [createNode("span", { text: displayLocationLabel(location) })],
+                    (dateRange) => actions.updateLocationAssociationDates(location.id, "person", person.id, dateRange)
+                );
+                actionsNode.appendChild(editor.editButton);
                 actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                     await actions.removeLocationFromPerson(location.id, person.id);
                 }));
                 const item = createListItem(displayLocationLabel(location), subtitleParts.join(" · "), actionsNode);
+                item.appendChild(editor.form);
                 if (!isAssociationActive(location)) {
                     item.classList.add("association-card--inactive");
                 }
@@ -1186,15 +1242,13 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                     const editContainer = document.getElementById(`relationship-edit-${relationship.id}`);
                     if (!editContainer) return;
                     editContainer.classList.remove("hidden");
-                    editButton.style.display = "none";
-                    removeButton.style.display = "none";
+                    item.classList.add("relationship-card--editing");
                 });
                 const cancelButton = createButtonNode("Cancel", "secondary-button", () => {
                     const editContainer = document.getElementById(`relationship-edit-${relationship.id}`);
                     if (!editContainer) return;
                     editContainer.classList.add("hidden");
-                    editButton.style.display = "";
-                    removeButton.style.display = "";
+                    item.classList.remove("relationship-card--editing");
                 });
 
                 actionsNode.appendChild(editButton);
@@ -1206,15 +1260,23 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                     item.classList.add("association-card--inactive");
                 }
 
-                const editContainer = createNode("div", { attrs: { id: `relationship-edit-${relationship.id}` }, className: "hidden" });
+                const editContainer = createNode("div", {
+                    attrs: { id: `relationship-edit-${relationship.id}` },
+                    className: "relationship-edit-container hidden",
+                });
                 editContainer.addEventListener("mousedown", (eventObj) => {
                     eventObj.stopPropagation();
                 });
                 editContainer.addEventListener("click", (eventObj) => {
                     eventObj.stopPropagation();
                 });
-                editContainer.appendChild(buildEditRelationshipForm(relationship, person.id));
-                editContainer.appendChild(cancelButton);
+                editContainer.appendChild(buildEditRelationshipForm(
+                    relationship,
+                    person.id,
+                    counterpartName,
+                    createPersonAvatar(counterpartName, faceId, actions.resolveImmichFaceImageUrl),
+                    cancelButton
+                ));
                 item.appendChild(editContainer);
 
                 item.classList.add("clickable");
@@ -1251,16 +1313,22 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                 const rangeLabel = associationDateRangeLabel(membership.start_date, membership.end_date);
                 const actionsNode = createNode("div", { className: "list-actions" });
                 actionsNode.addEventListener("click", (event) => event.stopPropagation());
-                const dateEditor = createAssociationDateEditor(membership, (dateRange) => (
-                    actions.updateCircleMemberDates(circle.id, person.id, dateRange)
-                ));
-                actionsNode.appendChild(dateEditor.editButton);
-                actionsNode.appendChild(dateEditor.form);
+                const faceId = caches.personImmichFaceLink.get(person.id)?.identity?.id || null;
+                const editor = createAssociationEditForm(
+                    membership,
+                    [
+                        createPersonAvatar(`${person.first_name} ${person.last_name || ""}`.trim(), faceId, actions.resolveImmichFaceImageUrl),
+                        createNode("span", { text: `of ${circle.name}` }),
+                    ],
+                    (dateRange) => actions.updateCircleMemberDates(circle.id, person.id, dateRange)
+                );
+                actionsNode.appendChild(editor.editButton);
                 const item = createListItem(
                     circle.name,
                     ["Social circle", rangeLabel].filter(Boolean).join(" · "),
                     actionsNode,
                 );
+                item.appendChild(editor.form);
                 if (!isAssociationActive(membership)) {
                     item.classList.add("association-card--inactive");
                 }
@@ -1354,6 +1422,7 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
             ({ brand, membership }) => {
                 const isExplicit = (associations.explicitBrandIds || []).includes(brand.id);
                 const actionsNode = isExplicit ? createNode("div", { className: "list-actions" }) : null;
+                let editor = null;
                 if (actionsNode) {
                     actionsNode.addEventListener("mousedown", (eventObj) => {
                         eventObj.stopPropagation();
@@ -1368,49 +1437,35 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                     const typeOptions = [{ value: "", label: "(no type)" }]
                         .concat((state.data.typeLists.brandMembershipTypes || []).map((entry) => ({ value: entry.name, label: entry.name })));
                     const typeSelect = createSelectNode(typeOptions, currentType, { name: "type" });
-                    typeSelect.style.display = "none";
+                    const personName = `${person.first_name} ${person.last_name || ""}`.trim();
+                    const faceId = caches.personImmichFaceLink.get(person.id)?.identity?.id || null;
+                    editor = createAssociationEditForm(
+                        membership,
+                        [
+                            createPersonAvatar(personName, faceId, actions.resolveImmichFaceImageUrl),
+                            typeSelect,
+                            createNode("span", { text: `of ${brand.name}` }),
+                        ],
+                        async (values) => {
+                            await actions.changeBrandMemberType(brand.id, person.id, values.type || null);
+                            await actions.updateBrandMemberDates(brand.id, person.id, values);
+                        },
+                        () => {
+                            typeSelect.value = currentType;
+                        }
+                    );
 
-                    const saveButton = createButtonNode("Save", "secondary-button", async () => {
-                        await actions.changeBrandMemberType(brand.id, person.id, typeSelect.value || null);
-                        typeSelect.style.display = "none";
-                        saveButton.style.display = "none";
-                        cancelButton.style.display = "none";
-                        editButton.style.display = "";
-                    });
-                    saveButton.style.display = "none";
-
-                    const cancelButton = createButtonNode("Cancel", "secondary-button", () => {
-                        typeSelect.value = currentType;
-                        typeSelect.style.display = "none";
-                        saveButton.style.display = "none";
-                        cancelButton.style.display = "none";
-                        editButton.style.display = "";
-                    });
-                    cancelButton.style.display = "none";
-
-                    const editButton = createButtonNode("Edit", "secondary-button", () => {
-                        typeSelect.style.display = "";
-                        saveButton.style.display = "";
-                        cancelButton.style.display = "";
-                        editButton.style.display = "none";
-                    });
-
-                    actionsNode.appendChild(editButton);
-                    actionsNode.appendChild(typeSelect);
-                    actionsNode.appendChild(saveButton);
-                    actionsNode.appendChild(cancelButton);
+                    actionsNode.appendChild(editor.editButton);
                     actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                         await actions.removeBrandMember(brand.id, person.id);
                     }));
-                    const dateEditor = createAssociationDateEditor(membership, (dateRange) => (
-                        actions.updateBrandMemberDates(brand.id, person.id, dateRange)
-                    ));
-                    actionsNode.appendChild(dateEditor.editButton);
-                    actionsNode.appendChild(dateEditor.form);
                 }
 
                 const rangeLabel = associationDateRangeLabel(membership.start_date, membership.end_date);
                 const item = createListItem(brand.name, ["Brand", rangeLabel].filter(Boolean).join(" · "), actionsNode);
+                if (editor) {
+                    item.appendChild(editor.form);
+                }
                 if (isExplicit && !isAssociationActive(membership)) {
                     item.classList.add("association-card--inactive");
                 }

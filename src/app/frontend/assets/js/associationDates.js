@@ -22,6 +22,48 @@ export function createAssociationDateFields(startDate = "", endDate = "") {
     return fields;
 }
 
+export function createAssociationEditForm(association, identityChildren, onSave, onCancel = () => {}) {
+    const form = createNode("form", { className: "association-edit-form hidden" });
+    const fields = createAssociationDateFields(association.start_date, association.end_date);
+    const startInput = fields.querySelector("[name='start_date']");
+    const endInput = fields.querySelector("[name='end_date']");
+    const editButton = createButtonNode("Edit", "secondary-button", () => {
+        form.classList.remove("hidden");
+        form.closest(".list-item")?.classList.add("association-card--editing");
+    });
+    const cancelButton = createButtonNode("Cancel", "secondary-button", () => {
+        startInput.value = dateValue(association.start_date);
+        endInput.value = dateValue(association.end_date);
+        onCancel();
+        form.classList.add("hidden");
+        form.closest(".list-item")?.classList.remove("association-card--editing");
+    });
+
+    form.appendChild(createNode("div", {
+        className: "association-edit-form__identity",
+        children: identityChildren,
+    }));
+    form.appendChild(fields);
+    form.appendChild(createNode("div", {
+        className: "association-edit-form__actions",
+        children: [
+            createButtonNode("Save", "primary-button", null, { type: "submit" }),
+            cancelButton,
+        ],
+    }));
+    form.addEventListener("click", (event) => event.stopPropagation());
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const values = createFormDataObject(form);
+        await onSave({
+            ...values,
+            start_date: values.start_date || null,
+            end_date: values.end_date || null,
+        });
+    });
+    return { editButton, form };
+}
+
 export function createAssociationDateEditor(association, onSave) {
     const form = createNode("form", { className: "association-date-form hidden" });
     const fields = createAssociationDateFields(association.start_date, association.end_date);
@@ -57,10 +99,10 @@ export function createAssociationDateEditor(association, onSave) {
 export function associationDateRangeLabel(startDate, endDate) {
     const labels = [];
     if (startDate) {
-        labels.push(`Start: ${formatDate(startDate)}`);
+        labels.push(`Since ${formatDate(startDate)}`);
     }
     if (endDate) {
-        labels.push(`End: ${formatDate(endDate)}`);
+        labels.push(`Until ${formatDate(endDate)}`);
     }
     return labels.join(" · ");
 }

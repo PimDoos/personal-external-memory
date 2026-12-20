@@ -3,6 +3,7 @@ import { createCombobox } from "../combobox.js";
 import { createPersonAvatar } from "../avatar.js";
 import {
     associationDateRangeLabel,
+    createAssociationEditForm,
     createAssociationDateEditor,
     createAssociationDateFields,
     isAssociationActive,
@@ -377,22 +378,27 @@ export function createCirclesRenderer({ state, caches, actions, common }) {
             (member) => {
                 const actionsNode = createNode("div", { className: "list-actions" });
                 actionsNode.addEventListener("click", (event) => event.stopPropagation());
-                const dateEditor = createAssociationDateEditor(member.membership, (dateRange) => (
-                    actions.updateCircleMemberDates(circle.id, member.id, dateRange)
-                ));
-                actionsNode.appendChild(dateEditor.editButton);
-                actionsNode.appendChild(dateEditor.form);
-                actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
-                    await actions.removeCircleMember(circle.id, member.id);
-                }));
                 const memberName = `${member.first_name} ${member.last_name || ""}`.trim();
                 const faceId = caches.personImmichFaceLink.get(member.id)?.identity?.id || null;
                 const avatar = createPersonAvatar(memberName, faceId, actions.resolveImmichFaceImageUrl);
+                const editor = createAssociationEditForm(
+                    member.membership,
+                    [
+                        createPersonAvatar(memberName, faceId, actions.resolveImmichFaceImageUrl),
+                        createNode("span", { text: memberName }),
+                    ],
+                    (dateRange) => actions.updateCircleMemberDates(circle.id, member.id, dateRange)
+                );
+                actionsNode.appendChild(editor.editButton);
+                actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
+                    await actions.removeCircleMember(circle.id, member.id);
+                }));
                 const rangeLabel = associationDateRangeLabel(
                     member.membership.start_date,
                     member.membership.end_date,
                 );
                 const item = createListItem(memberName, rangeLabel, actionsNode, avatar);
+                item.appendChild(editor.form);
                 if (!isAssociationActive(member.membership)) {
                     item.classList.add("association-card--inactive");
                 }
