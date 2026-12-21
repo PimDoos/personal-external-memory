@@ -1,9 +1,10 @@
-import { clearNodeChildren, createButtonNode, createFormDataObject, createNode, createSelectNode, withButtonLoading } from "../dom.js";
+import { clearNodeChildren, createButtonNode, createFormDataObject, createNode, createSelectNode, withButtonLoading, wrapCollapsible } from "../dom.js";
 import { createPersonAvatar } from "../avatar.js";
 import { formatDateTime } from "../ui.js";
 import {
     associationDateRangeLabel,
     createAssociationEditForm,
+    createAssociationDateFields,
     isAssociationActive,
 } from "../associationDates.js";
 import {
@@ -368,6 +369,105 @@ export function createLocationsRenderer({ state, caches, actions, common }) {
         }
     }
 
+    function buildLocationAssociationForm(location, entityType, associations) {
+        const collections = {
+            person: state.data.people || [],
+            social_circle: state.data.circles || [],
+            event: state.data.events || [],
+            brand: state.data.brands || [],
+        };
+        const pluralLabels = {
+            person: "people",
+            social_circle: "circles",
+            event: "events",
+            brand: "brands",
+        };
+        const associatedIds = new Set(associations
+            .filter((association) => association.entity_type === entityType)
+            .map((association) => Number(association.entity_id)));
+        const availableEntities = (collections[entityType] || [])
+            .filter((entity) => !associatedIds.has(Number(entity.id)));
+        const options = availableEntities.map((entity) => ({
+            value: entity.id,
+            label: getAssociationEntityLabel(entityType, entity),
+        }));
+        const form = createNode("form", { className: "inline-form compact-form" });
+        form.appendChild(createSelectNode(
+            options.length ? options : [{ value: "", label: `No available ${pluralLabels[entityType]}` }],
+            "",
+            {
+                name: "entity_id",
+                required: true,
+                disabled: !availableEntities.length,
+            }
+        ));
+        form.appendChild(createAssociationDateFields());
+        form.appendChild(createButtonNode("Assign", "primary-button", null, {
+            type: "submit",
+            disabled: !availableEntities.length,
+        }));
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const values = createFormDataObject(form);
+            const entityId = Number(values.entity_id);
+            if (!Number.isInteger(entityId) || entityId <= 0) {
+                return;
+            }
+            const dateRange = {
+                start_date: values.start_date || null,
+                end_date: values.end_date || null,
+            };
+            switch (entityType) {
+                case "person":
+                    await actions.associateLocationToPerson(location.id, entityId, dateRange);
+                    break;
+                case "social_circle":
+                    await actions.associateLocationToCircle(location.id, entityId, dateRange);
+                    break;
+                case "event":
+                    await actions.associateLocationToEvent(location.id, entityId, dateRange);
+                    break;
+                case "brand":
+                    await actions.associateLocationToBrand(location.id, entityId, dateRange);
+                    break;
+                default:
+                    throw new Error(`Unsupported location association type: ${entityType}`);
+            }
+        });
+        return form;
+    }
+
+    function getAssociationEntityLabel(entityType, entity) {
+        switch (entityType) {
+            case "person":
+                return `${entity.first_name || ""} ${entity.last_name || ""}`.trim();
+            case "event":
+                return entity.title || `Event #${entity.id}`;
+            case "social_circle":
+                return entity.name;
+            case "brand":
+                return entity.name;
+            default:
+                return "";
+        }
+    }
+
+    function removeLocationAssociation(locationId, association) {
+        const entityId = Number(association.entity_id);
+        switch (association.entity_type) {
+            case "person":
+                return actions.removeLocationFromPerson(locationId, entityId);
+            case "social_circle":
+                return actions.removeLocationFromCircle(locationId, entityId);
+            case "event":
+                return actions.removeLocationFromEvent(locationId, entityId);
+            case "brand":
+                return actions.removeLocationFromBrand(locationId, entityId);
+            default:
+                throw new Error(`Unsupported location association type: ${association.entity_type}`);
+        }
+    }
+
     function buildLocationEditForm(location) {
         const form = createNode("form", {
             className: "form-grid compact-form",
@@ -678,10 +778,19 @@ export function createLocationsRenderer({ state, caches, actions, common }) {
 
         associationGroups.forEach((group) => {
             const section = createNode("section", { className: "association-group" });
+            const assignFormUi = group.entityType
+                ? wrapCollapsible("+ Assign", buildLocationAssociationForm(location, group.entityType, associations))
+                : null;
             section.appendChild(createNode("div", {
                 className: "panel-heading",
-                children: [createNode("h4", { text: group.title })],
+                children: [
+                    createNode("h4", { text: group.title }),
+                    ...(assignFormUi ? [assignFormUi.trigger] : []),
+                ],
             }));
+            if (assignFormUi) {
+                section.appendChild(assignFormUi.wrapper);
+            }
 
             const associationsList = createNode("div", { className: "list" });
             renderSimpleList(
@@ -718,6 +827,9 @@ export function createLocationsRenderer({ state, caches, actions, common }) {
                         )
                     );
                     actionsNode.appendChild(editor.editButton);
+                    actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
+                        await removeLocationAssociation(location.id, association);
+                    }));
 
                     const isEvent = entity.section === "events" && entity.event;
                     const associationDateRange = associationDateRangeLabel(association.start_date, association.end_date);

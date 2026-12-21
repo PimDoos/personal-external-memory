@@ -8,9 +8,10 @@ import {
     sortAssociationsByActivity,
 } from "../associationDates.js";
 import { createCombobox } from "../combobox.js";
-import { createPersonAvatar } from "../avatar.js";
+import { createPersonAvatar, getAvatarInitials } from "../avatar.js";
 
 export function createPeopleRenderer({ state, caches, actions, common }) {
+    const personListAvatars = new Map();
     const {
         filtered,
         sortItems,
@@ -834,7 +835,7 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         const dateOfDeathLabel = createNode("span");
         const notesInput = createNode("textarea", {
             value: person.notes || "",
-            attrs: { name: "notes", rows: "3" },
+            attrs: { name: "notes", rows: "15" },
         });
 
         function updateAgeLabels() {
@@ -1503,7 +1504,7 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
         container.appendChild(assocSection);
     }
 
-    function renderPeople() {
+    function renderPeopleList() {
         const filteredPeople = filtered(
             "people",
             state.data.people,
@@ -1548,6 +1549,12 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
 
         const listNode = document.getElementById("people-list");
         clearNodeChildren(listNode);
+        const currentPersonIds = new Set((state.data.people || []).map((person) => person.id));
+        personListAvatars.forEach((_, personId) => {
+            if (!currentPersonIds.has(personId)) {
+                personListAvatars.delete(personId);
+            }
+        });
 
         if (!people.length) {
             listNode.appendChild(createEmptyStateNode("No people yet. Add someone to start building your memory graph."));
@@ -1579,7 +1586,23 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                 });
                 const personName = `${person.first_name} ${person.last_name || ""}`.trim();
                 const faceId = caches.personImmichFaceLink.get(person.id)?.identity?.id || null;
-                const avatar = createPersonAvatar(personName, faceId, actions.resolveImmichFaceImageUrl);
+                let avatarEntry = personListAvatars.get(person.id);
+                if (!avatarEntry || avatarEntry.faceId !== faceId) {
+                    avatarEntry = {
+                        faceId,
+                        node: createPersonAvatar(personName, faceId, actions.resolveImmichFaceImageUrl),
+                    };
+                    personListAvatars.set(person.id, avatarEntry);
+                } else {
+                    avatarEntry.node.title = personName;
+                    avatarEntry.node.setAttribute("aria-label", personName);
+                    if (avatarEntry.node.tagName === "IMG") {
+                        avatarEntry.node.alt = personName;
+                    } else {
+                        avatarEntry.node.textContent = getAvatarInitials(personName);
+                    }
+                }
+                const avatar = avatarEntry.node;
 
                 const item = createNode("div", {
                     className: `list-item${person.date_of_death ? " person-card--deceased" : ""}`,
@@ -1613,12 +1636,16 @@ export function createPeopleRenderer({ state, caches, actions, common }) {
                 listNode.appendChild(item);
             });
         }
+    }
 
+    function renderPeople() {
+        renderPeopleList();
         renderPersonDetail();
     }
 
     return {
         renderPeople,
+        renderPeopleList,
         renderPersonDetail,
     };
 }

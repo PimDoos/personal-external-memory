@@ -1569,7 +1569,11 @@ export function createAppController() {
                     return;
                 }
                 state.filters[section] = event.target.value;
-                renderer.renderAll();
+                if (section === "people") {
+                    renderer.renderPeopleList();
+                } else {
+                    renderer.renderAll();
+                }
             });
         });
 

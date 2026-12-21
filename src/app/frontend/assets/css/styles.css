@@ -994,6 +994,33 @@ select {
     gap: 14px;
 }
 
+.topology-panel:fullscreen {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100vh;
+    min-height: 0;
+    max-width: none;
+    margin: 0;
+    overflow: auto;
+    border-radius: 0;
+}
+
+.topology-panel:fullscreen .topology-filter-box__items {
+    max-height: 25vh;
+    overflow-y: auto;
+}
+
+.topology-panel:fullscreen .topology-graph-wrap {
+    flex: 1 0 240px;
+    min-height: 240px;
+}
+
+.topology-panel:fullscreen .topology-graph {
+    height: 100%;
+    min-height: 0;
+}
+
 .map-panel {
     display: grid;
     gap: 12px;
@@ -1040,6 +1067,31 @@ select {
     border: 1px solid var(--line);
     border-radius: var(--radius-medium);
     overflow: hidden;
+}
+
+.map-panel:fullscreen {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100vh;
+    min-height: 0;
+    max-width: none;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 0;
+}
+
+.map-panel:fullscreen .map-canvas {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    border-radius: 0;
+}
+
+.map-panel:fullscreen #map-unmapped {
+    flex: 0 0 auto;
+    max-height: 15vh;
+    overflow: auto;
 }
 
 @media (prefers-color-scheme: dark) {
