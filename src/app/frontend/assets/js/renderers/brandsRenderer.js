@@ -4,7 +4,6 @@ import { createPersonAvatar } from "../avatar.js";
 import {
     associationDateRangeLabel,
     createAssociationEditForm,
-    createAssociationDateEditor,
     createAssociationDateFields,
     isAssociationActive,
     sortAssociationsByActivity,
@@ -356,15 +355,22 @@ export function createBrandsRenderer({ state, caches, actions, common }) {
                 ].filter(Boolean).join(" · ");
                 const actionsNode = createNode("div", { className: "list-actions" });
                 actionsNode.addEventListener("click", (e) => e.stopPropagation());
-                const dateEditor = createAssociationDateEditor(location, (dateRange) => (
-                    actions.updateLocationAssociationDates(location.id, "brand", brand.id, dateRange)
-                ));
-                actionsNode.appendChild(dateEditor.editButton);
-                actionsNode.appendChild(dateEditor.form);
+                const editor = createAssociationEditForm(
+                    location,
+                    [createNode("span", { text: displayLocationLabel(location) })],
+                    (dateRange) => actions.updateLocationAssociationDates(
+                        location.id,
+                        "brand",
+                        brand.id,
+                        dateRange
+                    )
+                );
+                actionsNode.appendChild(editor.editButton);
                 actionsNode.appendChild(createButtonNode("Remove", "danger-button", async () => {
                     await actions.removeLocationFromBrand(location.id, brand.id);
                 }));
                 const item = createListItem(displayLocationLabel(location), subtitle, actionsNode);
+                item.appendChild(editor.form);
                 if (!isAssociationActive(location)) {
                     item.classList.add("association-card--inactive");
                 }

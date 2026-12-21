@@ -24,7 +24,7 @@ export function createRenderer(ctx) {
     const common = createRenderCommon({ state, refs, caches, actions, isPersonAliveAtDate });
 
     const { renderDashboard } = createDashboardRenderer({ state, caches, actions, common });
-    const { renderPeople } = createPeopleRenderer({ state, caches, actions, common });
+    const { renderPeople, renderPeopleList } = createPeopleRenderer({ state, caches, actions, common });
     const { renderCircles } = createCirclesRenderer({ state, caches, actions, common });
     const { renderBrands } = createBrandsRenderer({ state, caches, actions, common });
     const { renderEvents } = createEventsRenderer({ state, caches, actions, common });
@@ -58,6 +58,7 @@ export function createRenderer(ctx) {
 
     return {
         renderAll,
+        renderPeopleList,
         setAuthShell: common.setAuthShell,
     };
 }
