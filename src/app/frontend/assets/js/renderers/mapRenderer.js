@@ -7,6 +7,7 @@ import {
     getMapStyle,
     summarizeLocationAssociations,
 } from "../mapUtils.js";
+import { isAssociationActive } from "../associationDates.js";
 
 function parseCoordinates(rawLocation) {
     const value = String(rawLocation || "").trim();
@@ -56,6 +57,7 @@ export function createMapRenderer({ state, caches, actions }) {
     let tileTheme = null;
     let hasInitializedViewport = false;
     let wasMapSectionActive = false;
+    let fullscreenButtonBound = false;
     const locationDetailCache = new Map();
     let locationDetailCacheVersion = "";
     const locationAssociationSummaryCache = new Map();
@@ -159,6 +161,53 @@ export function createMapRenderer({ state, caches, actions }) {
         }
 
         markersLayer = window.L.layerGroup().addTo(map);
+    }
+
+    function summarizeActiveLocationAssociations(associations) {
+        return summarizeLocationAssociations(
+            (associations || []).filter((association) => isAssociationActive(association))
+        );
+    }
+
+    function bindFullscreenButton(button, mapPanel) {
+        if (fullscreenButtonBound) {
+            return;
+        }
+        fullscreenButtonBound = true;
+
+        const isSupported = Boolean(mapPanel.requestFullscreen && document.exitFullscreen);
+        const updateButton = () => {
+            const isFullscreen = document.fullscreenElement === mapPanel;
+            button.textContent = isFullscreen ? "Exit fullscreen" : "Fullscreen";
+            button.setAttribute("aria-pressed", String(isFullscreen));
+        };
+        button.disabled = !isSupported;
+        if (!isSupported) {
+            button.title = "Fullscreen is not supported by this browser.";
+        }
+
+        button.addEventListener("click", async () => {
+            if (!isSupported) {
+                return;
+            }
+            try {
+                if (document.fullscreenElement === mapPanel) {
+                    await document.exitFullscreen();
+                } else {
+                    await mapPanel.requestFullscreen();
+                }
+            } catch (error) {
+                button.title = error.message || "Unable to change fullscreen mode.";
+                console.error("Unable to change fullscreen mode.", error);
+            }
+        });
+        document.addEventListener("fullscreenchange", () => {
+            updateButton();
+            if (map) {
+                window.requestAnimationFrame(() => map.invalidateSize({ pan: false }));
+            }
+        });
+        updateButton();
     }
 
     function getEntityLabel(entityType, entityId) {
@@ -456,10 +505,13 @@ export function createMapRenderer({ state, caches, actions }) {
         const canvas = document.getElementById("map-canvas");
         const unmappedNode = document.getElementById("map-unmapped");
         const legendNode = document.querySelector(".map-legend");
-        if (!canvas || !unmappedNode || !legendNode) {
+        const fullscreenButton = document.getElementById("map-fullscreen-toggle");
+        const mapPanel = canvas?.closest(".map-panel");
+        if (!canvas || !unmappedNode || !legendNode || !fullscreenButton || !mapPanel) {
             return;
         }
 
+        bindFullscreenButton(fullscreenButton, mapPanel);
         renderLegend(legendNode);
 
         refreshLocationDetailCacheIfNeeded();
@@ -494,16 +546,19 @@ export function createMapRenderer({ state, caches, actions }) {
             }
 
             const cachedAssociations = caches.locationAssociations.get(location.id);
-            const preloadedAssociations = Array.isArray(location.associations)
-                ? location.associations
-                : Array.isArray(cachedAssociations)
-                    ? cachedAssociations
+            const preloadedAssociations = Array.isArray(cachedAssociations)
+                ? cachedAssociations
+                : Array.isArray(location.associations)
+                    ? location.associations
                     : null;
             if (preloadedAssociations) {
-                locationAssociationSummaryCache.set(location.id, summarizeLocationAssociations(preloadedAssociations));
+                locationAssociationSummaryCache.set(
+                    location.id,
+                    summarizeActiveLocationAssociations(preloadedAssociations)
+                );
             }
             const summary = locationAssociationSummaryCache.get(location.id)
-                || summarizeLocationAssociations(preloadedAssociations || []);
+                || summarizeActiveLocationAssociations(preloadedAssociations || []);
             const markerRule = selectMarkerRule(summary, filters);
             if (!markerRule) {
                 return;
@@ -512,11 +567,17 @@ export function createMapRenderer({ state, caches, actions }) {
             plottable.push({ location, coords, markerRule, preloadedAssociations });
         });
 
-        plottable.forEach(({ location, coords, markerRule, preloadedAssociations }) => {
+        plottable.sort((left, right) => (
+            (Number(left.location.radius) || 50) - (Number(right.location.radius) || 50)
+            || Number(left.location.id) - Number(right.location.id)
+        ));
+        const markerZIndexStep = Math.max(1, map.getSize().y + 1);
+        plottable.forEach(({ location, coords, markerRule, preloadedAssociations }, index) => {
             const title = location.label || location.location || `Location #${location.id}`;
             const type = location.location_type || "Unknown";
             const marker = window.L.marker([coords.lat, coords.lon], {
                 icon: createLocationMarkerIcon(window.L, markerRule, title),
+                zIndexOffset: index * markerZIndexStep,
             });
             addLocationRadiusLayer(window.L, markersLayer, location, coords, markerRule);
 
@@ -555,7 +616,10 @@ export function createMapRenderer({ state, caches, actions }) {
 
                 try {
                     const detail = await getLocationDetail(location.id);
-                    locationAssociationSummaryCache.set(location.id, summarizeLocationAssociations(detail.associations || []));
+                    locationAssociationSummaryCache.set(
+                        location.id,
+                        summarizeActiveLocationAssociations(detail.associations || [])
+                    );
                     popup.setContent(
                         buildPopupBody(
                             location.id,
