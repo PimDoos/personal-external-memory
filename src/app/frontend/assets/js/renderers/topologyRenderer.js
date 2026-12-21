@@ -746,6 +746,15 @@ export function createTopologyRenderer({ state, caches, actions }) {
             return;
         }
 
+        if (document.fullscreenElement?.classList.contains("topology-panel")) {
+            try {
+                await document.exitFullscreen();
+            } catch (error) {
+                console.error("Unable to exit topology fullscreen.", error);
+                return;
+            }
+        }
+
         if (entity === "person") {
             await actions.openPersonFromContext(entityId);
         } else if (entity === "brand") {
@@ -822,11 +831,10 @@ export function createTopologyRenderer({ state, caches, actions }) {
                 const path = document.createElementNS(SVG_NS, "path");
                 path.setAttribute("d", geometry.path);
                 path.setAttribute("fill", "none");
-                path.setAttribute("stroke", EDGE_COLORS[edge.type] || "#888");
+                path.setAttribute("stroke", edge.inactive ? "#888" :EDGE_COLORS[edge.type] || "#888");
                 path.setAttribute("stroke-width", String(edge.weight ? Math.min(7, 1 + edge.weight * 0.45) : 2));
-                const opacity = edge.inactive
-                    ? "0.5"
-                    : (hasHoverFocus ? (isConnectedToHoveredNode ? "1" : "0.18") : "0.78");
+                const opacity = (hasHoverFocus ? (isConnectedToHoveredNode ? "1" : "0.18") : "0.78");
+                path.setAttribute("stroke-dasharray", edge.inactive ? "5,5" : "");
                 path.setAttribute("opacity", opacity);
                 if (isConnectedToHoveredNode) {
                     path.setAttribute("stroke-width", String((edge.weight ? Math.min(7, 1 + edge.weight * 0.45) : 2) + 1.25));
@@ -1138,6 +1146,32 @@ export function createTopologyRenderer({ state, caches, actions }) {
             return;
         }
         handlersBound = true;
+        const fullscreenButton = document.getElementById("topology-fullscreen-toggle");
+        const panel = fullscreenButton?.closest(".topology-panel");
+        if (fullscreenButton && panel) {
+            const isSupported = Boolean(panel.requestFullscreen && document.exitFullscreen);
+            fullscreenButton.disabled = !isSupported;
+            if (!isSupported) {
+                fullscreenButton.title = "Fullscreen is not supported by this browser.";
+            }
+            fullscreenButton.addEventListener("click", async () => {
+                try {
+                    if (document.fullscreenElement === panel) {
+                        await document.exitFullscreen();
+                    } else {
+                        await panel.requestFullscreen();
+                    }
+                } catch (error) {
+                    fullscreenButton.title = error.message || "Unable to change fullscreen mode.";
+                    console.error("Unable to change topology fullscreen mode.", error);
+                }
+            });
+            document.addEventListener("fullscreenchange", () => {
+                const isFullscreen = document.fullscreenElement === panel;
+                fullscreenButton.textContent = isFullscreen ? "Exit fullscreen" : "Fullscreen";
+                fullscreenButton.setAttribute("aria-pressed", String(isFullscreen));
+            });
+        }
         document.querySelectorAll("[data-topology-add]").forEach((button) => {
             button.addEventListener("click", () => openEntityPicker(button.dataset.topologyAdd));
         });
@@ -1188,7 +1222,9 @@ export function createTopologyRenderer({ state, caches, actions }) {
 
     function getEntityMemberIds(entity, item) {
         if (entity === "circle") {
-            return caches.topology.circleMembersByCircleId.get(item.id) || item.member_ids || [];
+            return (caches.topology.circleMembersByCircleId.get(item.id) || item.members || item.member_ids || [])
+                .map((member) => Number(member.person_id ?? member))
+                .filter((personId) => Number.isInteger(personId) && personId > 0);
         }
         if (entity === "brand") {
             return (caches.topology.brandMembersByBrandId.get(item.id) || item.members || [])
@@ -1202,24 +1238,10 @@ export function createTopologyRenderer({ state, caches, actions }) {
         }
         if (entity === "location") {
             const associations = caches.locationAssociations.get(item.id) || item.associations || [];
-            const personIds = new Set();
-            associations.forEach((association) => {
-                if (association.entity_type === "person") {
-                    personIds.add(Number(association.entity_id));
-                    return;
-                }
-                const associatedEntity = association.entity_type === "social_circle"
-                    ? "circle"
-                    : association.entity_type;
-                if (["circle", "brand", "event"].includes(associatedEntity)) {
-                    const relatedItem = findEntity(associatedEntity, association.entity_id);
-                    if (relatedItem) {
-                        getEntityMemberIds(associatedEntity, relatedItem)
-                            .forEach((personId) => personIds.add(Number(personId)));
-                    }
-                }
-            });
-            return [...personIds].filter((personId) => Number.isInteger(personId));
+            return associations
+                .filter((association) => association.entity_type === "person")
+                .map((association) => Number(association.entity_id))
+                .filter((personId) => Number.isInteger(personId) && personId > 0);
         }
         return [];
     }
